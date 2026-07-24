@@ -97,6 +97,9 @@ impl EventBus {
     }
 
     /// Creates a subscriber that receives events emitted after subscription.
+    ///
+    /// Subscribe before [`crate::crawler::Crawler::run`] begins to guarantee observing every
+    /// event from that run; the broadcast channel does not replay earlier events.
     pub fn subscribe(&self) -> EventStream {
         self.tx.subscribe()
     }
