@@ -24,8 +24,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use millipede::{
-    CrawlPolicy, Crawler, EnqueueStrategy, HtmlContext, HtmlKind, HttpKind, MemoryStorageClient,
-    SkipReason,
+    CrawlPolicy, Crawler, EnqueueStrategy, HtmlContext, HtmlKind, HtmlProcessingMode, HttpKind,
+    MemoryStorageClient, SkipReason,
 };
 
 use crate::engines::{Accum, EngineOutcome, PhaseTimings, phase_timing_enabled};
@@ -112,18 +112,13 @@ pub async fn run(
     // Real DOM parse; parsed once, shared with handler.
     let kind = match mode {
         ProcessingMode::EagerDom => HtmlKind::from_http(http),
-        // TODO(track-a): once Track A's `HtmlProcessingMode` merges, replace
-        // this bail with the explicit opt-in (and, after the conformance
-        // gate passes across 5 trials, apply the same one-liner to the
-        // headline `Engine::Millipede` arm, disclosed in
-        // docs/benchmarks-vs-crawlers.md):
-        //
-        //     HtmlKind::from_http(http)
-        //         .with_processing_mode(HtmlProcessingMode::Adaptive)
-        ProcessingMode::Adaptive => anyhow::bail!(
-            "millipede-adaptive requires HtmlProcessingMode::Adaptive, which lands with \
-Track A; until then only the EagerDom engine is runnable"
-        ),
+        // Explicit opt-in to the adaptive lazy-DOM/streaming path (ADR-0009);
+        // the headline `Engine::Millipede` arm stays EagerDom until the
+        // conformance gate passes across 5 trials (disclosed in
+        // docs/benchmarks-vs-crawlers.md).
+        ProcessingMode::Adaptive => {
+            HtmlKind::from_http(http).with_processing_mode(HtmlProcessingMode::Adaptive)
+        }
     };
 
     let handler_accum = Arc::clone(&accum);

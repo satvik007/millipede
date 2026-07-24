@@ -316,11 +316,9 @@ struct OrchestrateArgs {
 /// frontier to validate).
 fn scenario_engines(name: &str) -> &'static [Engine] {
     if name == "conformance" {
-        // TODO(track-a): once `HtmlProcessingMode` merges, run the gate as
-        // `&[Engine::Millipede, Engine::MillipedeAdaptive]` so every trial
-        // pair validates EagerDom and Adaptive against the same simulated
-        // frontier digest (the Phase-2 default-flip gate).
-        &[Engine::Millipede]
+        // Every trial pair validates EagerDom and Adaptive against the same
+        // simulated frontier digest (the Phase-2 default-flip gate).
+        &[Engine::Millipede, Engine::MillipedeAdaptive]
     } else {
         &[
             Engine::Millipede,
