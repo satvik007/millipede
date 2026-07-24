@@ -1,6 +1,6 @@
 use std::{
     fmt,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
 
@@ -36,6 +36,11 @@ use crate::HtmlLinkExtractor;
 /// point. Adding an unsafe `Sync` implementation for direct shared access would be unsound (and
 /// the workspace forbids unsafe code in any case).
 ///
+/// Under [`HtmlProcessingMode::Adaptive`] the document is parsed lazily: the wrapper holds a
+/// refcounted alias of the response body and materializes the `scraper` DOM exactly once, on the
+/// first query. Every query method behaves identically in both modes; only the moment the parse
+/// happens differs (see [`HtmlProcessingMode`] for the timeout-attribution consequences).
+///
 /// `Arc<scraper::Html>` must not accidentally be treated as sendable shared state. This
 /// compile-fail guard complements the positive assertions for `SynchronizedHtml`:
 ///
@@ -44,14 +49,50 @@ use crate::HtmlLinkExtractor;
 /// assert_send_sync::<std::sync::Arc<scraper::Html>>();
 /// ```
 pub struct SynchronizedHtml {
-    html: Mutex<scraper::Html>,
+    /// Raw response bytes backing lazy parsing.
+    ///
+    /// This is a refcount bump on the buffered body the surrounding context already retains, not
+    /// a copy. Empty when the document was pre-seeded via [`Self::from_html`].
+    source: bytes::Bytes,
+    html: OnceLock<Mutex<scraper::Html>>,
 }
 
 impl SynchronizedHtml {
     pub(crate) fn from_html(html: scraper::Html) -> Self {
         Self {
-            html: Mutex::new(html),
+            source: bytes::Bytes::new(),
+            html: OnceLock::from(Mutex::new(html)),
         }
+    }
+
+    /// Wraps raw response bytes, deferring the parse until the first document query.
+    pub(crate) fn from_body(source: bytes::Bytes) -> Self {
+        Self {
+            source,
+            html: OnceLock::new(),
+        }
+    }
+
+    /// Raw bytes backing lazy parsing; empty when pre-seeded from a parsed document.
+    pub(crate) fn source(&self) -> &bytes::Bytes {
+        &self.source
+    }
+
+    /// Whether the `scraper` DOM has been materialized.
+    pub(crate) fn is_parsed(&self) -> bool {
+        self.html.get().is_some()
+    }
+
+    /// Returns the parsed document, parsing the source exactly once on first access.
+    ///
+    /// Concurrent first touches race on `OnceLock::get_or_init`, which guarantees a single parse.
+    /// The lossy UTF-8 conversion matches the eager path's `HttpResponse::text()` input exactly.
+    fn materialize(&self) -> &Mutex<scraper::Html> {
+        self.html.get_or_init(|| {
+            Mutex::new(scraper::Html::parse_document(&String::from_utf8_lossy(
+                &self.source,
+            )))
+        })
     }
 
     /// Runs a synchronous query against the parsed document and returns its owned result.
@@ -77,7 +118,9 @@ impl SynchronizedHtml {
     ///
     /// Panics if an earlier query panicked while holding the document lock.
     pub fn lock(&self) -> MutexGuard<'_, scraper::Html> {
-        self.html.lock().expect("HTML document mutex poisoned")
+        self.materialize()
+            .lock()
+            .expect("HTML document mutex poisoned")
     }
 
     /// Maps every element matching `selector` to an owned value.
@@ -182,9 +225,40 @@ pub enum HtmlError {
     },
 }
 
+/// Controls when [`HtmlKind`] materializes the `scraper` DOM and which engine performs
+/// default-selector link discovery.
+///
+/// The mode governs lazy materialization *and* extraction dispatch, never results: for every
+/// response, both modes discover the same resolved URLs, unique keys, and request IDs, so the
+/// crawl frontier is identical (ADR-0009's parity contract).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HtmlProcessingMode {
+    /// Today's behavior verbatim: parse the full DOM eagerly inside `execute`, before the
+    /// request handler runs, and always extract links from that DOM.
+    ///
+    /// Parse time is attributed to the fetch/execute phase, exactly as in previous releases.
+    #[default]
+    EagerDom,
+    /// Defer the DOM parse until a handler (or a custom-selector extraction) first touches
+    /// `ctx.html`. Default-selector link discovery streams over the raw body when eligible and
+    /// reuses the DOM whenever one has already been materialized.
+    ///
+    /// Two documented consequences of laziness:
+    ///
+    /// - The first DOM access happens inside the handler, so parse time counts against
+    ///   `request_handler_timeout` rather than the request phase. Parsing itself is infallible,
+    ///   so no new failure class is introduced.
+    /// - A handler that enqueues first (streaming pass) and touches the DOM afterwards pays for
+    ///   both passes; handlers that touch the DOM before enqueueing take the DOM-reuse path and
+    ///   never pay for streaming.
+    Adaptive,
+}
+
 /// HTML fetching behavior that delegates transport concerns to [`HttpKind`].
 pub struct HtmlKind {
     http: HttpKind,
+    mode: HtmlProcessingMode,
 }
 
 impl HtmlKind {
@@ -200,7 +274,17 @@ impl HtmlKind {
 
     /// Wraps an already configured HTTP kind.
     pub fn from_http(http: HttpKind) -> Self {
-        Self { http }
+        Self {
+            http,
+            mode: HtmlProcessingMode::default(),
+        }
+    }
+
+    /// Sets the [`HtmlProcessingMode`]. Defaults to [`HtmlProcessingMode::EagerDom`].
+    #[must_use]
+    pub fn with_processing_mode(mut self, mode: HtmlProcessingMode) -> Self {
+        self.mode = mode;
+        self
     }
 }
 
@@ -208,12 +292,14 @@ impl HtmlKind {
 #[must_use = "builders do nothing unless consumed by build"]
 pub struct HtmlKindBuilder {
     http: HttpKindBuilder,
+    mode: HtmlProcessingMode,
 }
 
 impl Default for HtmlKindBuilder {
     fn default() -> Self {
         Self {
             http: HttpKind::builder(),
+            mode: HtmlProcessingMode::default(),
         }
     }
 }
@@ -331,6 +417,12 @@ impl HtmlKindBuilder {
         self
     }
 
+    /// Sets the [`HtmlProcessingMode`]. Defaults to [`HtmlProcessingMode::EagerDom`].
+    pub fn processing_mode(mut self, mode: HtmlProcessingMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
     /// Registers an HTTP hook that runs immediately before navigation.
     pub fn pre_navigation_hook<F>(mut self, hook: F) -> Self
     where
@@ -361,7 +453,10 @@ impl HtmlKindBuilder {
 
     /// Builds the kind, constructing the default HTTP client when none was injected.
     pub fn build(self) -> Result<HtmlKind, HttpClientError> {
-        self.http.build().map(HtmlKind::from_http)
+        let mode = self.mode;
+        self.http
+            .build()
+            .map(|http| HtmlKind::from_http(http).with_processing_mode(mode))
     }
 }
 
@@ -388,27 +483,36 @@ impl CrawlerKind for HtmlKind {
     ) -> BoxFuture<'a, Result<Self::Context, CrawlError>> {
         Box::pin(async move {
             let http_ctx = self.http.execute(env).await?;
+            let mut is_xhtml = false;
             if let Some(value) = http_ctx.response.headers.get(http::header::CONTENT_TYPE) {
                 let content_type = String::from_utf8_lossy(value.as_bytes()).into_owned();
                 let media_type = content_type.split(';').next().unwrap_or_default().trim();
-                if !media_type.eq_ignore_ascii_case("text/html")
-                    && !media_type.eq_ignore_ascii_case("application/xhtml+xml")
-                {
+                is_xhtml = media_type.eq_ignore_ascii_case("application/xhtml+xml");
+                if !media_type.eq_ignore_ascii_case("text/html") && !is_xhtml {
                     return Err(CrawlError::non_retryable(
                         HtmlError::UnsupportedContentType { content_type },
                     ));
                 }
             }
 
-            let html = Arc::new(SynchronizedHtml::from_html(scraper::Html::parse_document(
-                &http_ctx.response.text(),
-            )));
+            let html = match self.mode {
+                HtmlProcessingMode::Adaptive => {
+                    Arc::new(SynchronizedHtml::from_body(http_ctx.response.body.clone()))
+                }
+                // `EagerDom` (and any future mode until it opts in): parse eagerly, exactly as
+                // previous releases did, so parse timing stays attributed to this phase.
+                _ => Arc::new(SynchronizedHtml::from_html(scraper::Html::parse_document(
+                    &http_ctx.response.text(),
+                ))),
+            };
             let enqueue = EnqueueLinker::with_extractor(
                 http_ctx.crawler.clone(),
                 &http_ctx.request,
-                Arc::new(HtmlLinkExtractor::from_synchronized(
+                Arc::new(HtmlLinkExtractor::for_kind(
                     Arc::clone(&html),
                     http_ctx.response.url.clone(),
+                    self.mode,
+                    is_xhtml,
                 )),
             );
             Ok(HtmlContext {
@@ -488,5 +592,365 @@ mod tests {
             .map(|element| element.text().collect::<String>());
 
         assert_eq!(title.as_deref(), Some("Phase 5"));
+    }
+}
+
+/// Crawler-level behavior of [`HtmlProcessingMode`]: mode plumbing, lazy materialization,
+/// frontier determinism across handler shapes, concurrent first touch, and handler-timeout
+/// attribution (ADR-0009).
+#[cfg(test)]
+mod processing_mode_tests {
+    use std::{
+        collections::{BTreeSet, HashMap},
+        sync::Mutex as StdMutex,
+        time::Duration,
+    };
+
+    use futures_util::stream;
+    use http::{HeaderMap, StatusCode};
+    use millipede_core::http_client::{HttpRequest, StreamingResponse};
+    use millipede_storage_memory::MemoryStorageClient;
+    use url::Url;
+
+    use super::*;
+
+    /// In-process site keyed by URL path; every response is `text/html`.
+    struct SiteClient {
+        pages: HashMap<String, String>,
+    }
+
+    impl SiteClient {
+        fn new<const N: usize>(pages: [(&str, &str); N]) -> Arc<Self> {
+            Arc::new(Self {
+                pages: pages
+                    .into_iter()
+                    .map(|(path, body)| (path.to_owned(), body.to_owned()))
+                    .collect(),
+            })
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl HttpClient for SiteClient {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpClientError> {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("text/html; charset=utf-8"),
+            );
+            self.pages
+                .get(request.url.path())
+                .map(|body| {
+                    HttpResponse::new(
+                        request.url.clone(),
+                        StatusCode::OK,
+                        headers,
+                        body.clone().into(),
+                    )
+                })
+                .ok_or_else(|| {
+                    HttpClientError::other(anyhow::anyhow!("no page for {}", request.url))
+                })
+        }
+
+        async fn stream(&self, request: HttpRequest) -> Result<StreamingResponse, HttpClientError> {
+            Ok(StreamingResponse::new(
+                request.url,
+                StatusCode::OK,
+                HeaderMap::new(),
+                Box::pin(stream::empty()),
+            ))
+        }
+    }
+
+    fn site() -> Arc<SiteClient> {
+        SiteClient::new([
+            (
+                "/",
+                r##"<a href="/a">a</a>
+                    <a href="/a#section">fragment dup of a</a>
+                    <a href="/b?x=1&amp;y=2">entity-encoded query</a>
+                    <a href="https://off.example/x">off-host</a>
+                    <a href="/a">in-page dup</a>"##,
+            ),
+            (
+                "/a",
+                r#"<base href="/sub/"><a href="c">resolved against base</a>"#,
+            ),
+            ("/b", "<p>leaf</p>"),
+            ("/sub/c", "<p>leaf</p>"),
+        ])
+    }
+
+    fn kind(client: Arc<SiteClient>, mode: HtmlProcessingMode) -> HtmlKind {
+        HtmlKind::builder()
+            .http_client(client)
+            .disable_sessions()
+            .processing_mode(mode)
+            .build()
+            .expect("kind must build")
+    }
+
+    /// How the request handler orders DOM access relative to enqueueing.
+    #[derive(Clone, Copy, Debug)]
+    enum HandlerShape {
+        DomFirst,
+        EnqueueFirst,
+        EnqueueOnly,
+        ConcurrentCloneFirstTouch,
+    }
+
+    /// Runs a full crawl from the root and returns the handled URL set (the frontier).
+    async fn crawl_frontier(mode: HtmlProcessingMode, shape: HandlerShape) -> BTreeSet<String> {
+        let visited = Arc::new(StdMutex::new(BTreeSet::new()));
+        let lazy_pages = Arc::new(StdMutex::new(Vec::new()));
+        let crawler = Crawler::builder(kind(site(), mode))
+            .max_request_retries(0)
+            .request_handler({
+                let visited = Arc::clone(&visited);
+                let lazy_pages = Arc::clone(&lazy_pages);
+                move |ctx: HtmlContext| {
+                    let visited = Arc::clone(&visited);
+                    let lazy_pages = Arc::clone(&lazy_pages);
+                    async move {
+                        visited
+                            .lock()
+                            .expect("visited mutex poisoned")
+                            .insert(ctx.request.url.to_string());
+                        lazy_pages
+                            .lock()
+                            .expect("pages mutex poisoned")
+                            .push(Arc::clone(&ctx.html));
+                        match shape {
+                            HandlerShape::DomFirst => {
+                                ctx.html.with_html(|_| ());
+                                let _ = ctx.enqueue.same_hostname().await?;
+                            }
+                            HandlerShape::EnqueueFirst => {
+                                let _ = ctx.enqueue.same_hostname().await?;
+                                ctx.html.with_html(|_| ());
+                            }
+                            HandlerShape::EnqueueOnly => {
+                                let _ = ctx.enqueue.same_hostname().await?;
+                            }
+                            HandlerShape::ConcurrentCloneFirstTouch => {
+                                let clone = ctx.clone();
+                                let toucher = tokio::spawn(async move {
+                                    clone.html.with_html(|_| ());
+                                });
+                                let _ = ctx.enqueue.same_hostname().await?;
+                                toucher.await.expect("touch task must not panic");
+                            }
+                        }
+                        Ok(())
+                    }
+                }
+            })
+            .storage_client(Arc::new(MemoryStorageClient::new()))
+            .build()
+            .await
+            .expect("crawler must build");
+        let stats = crawler
+            .run([Url::parse("https://site.test/").expect("root URL must parse")])
+            .await
+            .expect("crawl must run");
+        assert_eq!(stats.requests_failed, 0, "no request may fail ({shape:?})");
+
+        if matches!(shape, HandlerShape::EnqueueOnly) && mode == HtmlProcessingMode::Adaptive {
+            // Acceptance: `Adaptive` never materializes a DOM for default-selector extraction
+            // on eligible pages.
+            let pages = lazy_pages.lock().expect("pages mutex poisoned");
+            assert!(
+                pages.iter().all(|html| !html.is_parsed()),
+                "enqueue-only handlers must never trigger a parse in Adaptive mode"
+            );
+        }
+
+        let frontier = visited.lock().expect("visited mutex poisoned").clone();
+        drop(crawler);
+        frontier
+    }
+
+    fn expected_frontier() -> BTreeSet<String> {
+        [
+            "https://site.test/",
+            "https://site.test/a",
+            "https://site.test/b?x=1&y=2",
+            "https://site.test/sub/c",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn all_handler_shapes_discover_the_same_frontier_in_both_modes() {
+        for mode in [HtmlProcessingMode::EagerDom, HtmlProcessingMode::Adaptive] {
+            for shape in [
+                HandlerShape::DomFirst,
+                HandlerShape::EnqueueFirst,
+                HandlerShape::EnqueueOnly,
+                HandlerShape::ConcurrentCloneFirstTouch,
+            ] {
+                assert_eq!(
+                    crawl_frontier(mode, shape).await,
+                    expected_frontier(),
+                    "frontier diverged for {mode:?} / {shape:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn eager_mode_parses_before_the_handler_and_adaptive_after() {
+        for (mode, parsed_at_entry) in [
+            (HtmlProcessingMode::EagerDom, true),
+            (HtmlProcessingMode::Adaptive, false),
+        ] {
+            let observed = Arc::new(StdMutex::new(None));
+            let crawler = Crawler::builder(kind(site(), mode))
+                .max_request_retries(0)
+                .request_handler({
+                    let observed = Arc::clone(&observed);
+                    move |ctx: HtmlContext| {
+                        let observed = Arc::clone(&observed);
+                        async move {
+                            let at_entry = ctx.html.is_parsed();
+                            ctx.html.with_html(|_| ());
+                            let after_touch = ctx.html.is_parsed();
+                            *observed.lock().expect("observed mutex poisoned") =
+                                Some((at_entry, after_touch));
+                            Ok(())
+                        }
+                    }
+                })
+                .storage_client(Arc::new(MemoryStorageClient::new()))
+                .build()
+                .await
+                .expect("crawler must build");
+            let _ = crawler
+                .run([Url::parse("https://site.test/b").expect("URL must parse")])
+                .await
+                .expect("crawl must run");
+            let observed = observed
+                .lock()
+                .expect("observed mutex poisoned")
+                .expect("handler ran");
+            assert_eq!(
+                observed,
+                (parsed_at_entry, true),
+                "unexpected parse timing for {mode:?}"
+            );
+        }
+    }
+
+    /// In `Adaptive`, the first DOM access happens inside the handler, so parse time counts
+    /// against `request_handler_timeout`; in `EagerDom` the same document parses in `execute`
+    /// and the identical handler finishes well within the budget. The document is large enough
+    /// that parsing it cannot fit in the budget on any hardware this test runs on. The handler
+    /// awaits after touching the DOM because a timeout, like any Tokio timer, can only be
+    /// observed at an await point — which is also how real handlers behave (storage pushes,
+    /// enqueues) after DOM work.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn adaptive_first_dom_access_counts_against_the_handler_timeout() {
+        let mut big = String::with_capacity(4 * 1024 * 1024);
+        big.push_str("<title>big</title>");
+        while big.len() < 4 * 1024 * 1024 {
+            big.push_str("<div class=\"filler\"><span>soup</span></div>");
+        }
+        let client = SiteClient::new([("/big", big.as_str())]);
+
+        for (mode, expect_timeout) in [
+            (HtmlProcessingMode::EagerDom, false),
+            (HtmlProcessingMode::Adaptive, true),
+        ] {
+            let crawler = Crawler::builder(kind(Arc::clone(&client), mode))
+                .max_request_retries(0)
+                .request_handler_timeout(Duration::from_millis(200))
+                .request_handler(|ctx: HtmlContext| async move {
+                    ctx.html.with_html(|_| ());
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                    Ok(())
+                })
+                .storage_client(Arc::new(MemoryStorageClient::new()))
+                .build()
+                .await
+                .expect("crawler must build");
+            let stats = crawler
+                .run([Url::parse("https://site.test/big").expect("URL must parse")])
+                .await
+                .expect("crawl must run");
+            if expect_timeout {
+                assert_eq!(
+                    stats.requests_failed, 1,
+                    "Adaptive must attribute the parse to the handler budget"
+                );
+            } else {
+                assert_eq!(stats.requests_failed, 0);
+                assert_eq!(stats.requests_finished, 1);
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_first_touch_parses_exactly_once() {
+        let html = Arc::new(SynchronizedHtml::from_body(bytes::Bytes::from_static(
+            b"<title>once</title><a href=\"/x\">x</a>",
+        )));
+        assert!(!html.is_parsed());
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let addresses: Vec<usize> = (0..8)
+            .map(|_| {
+                let html = Arc::clone(&html);
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    html.with_html(|document| document as *const scraper::Html as usize)
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|handle| handle.join().expect("no thread may panic"))
+            .collect();
+        assert!(html.is_parsed());
+        // `OnceLock::get_or_init` guarantees a single initialization: every thread must have
+        // observed the same document instance.
+        assert!(addresses.windows(2).all(|pair| pair[0] == pair[1]));
+        let selector = scraper::Selector::parse("title").expect("selector must parse");
+        let title = html.select_first(&selector, |element| element.text().collect::<String>());
+        assert_eq!(title.as_deref(), Some("once"));
+    }
+
+    #[test]
+    fn processing_mode_defaults_to_eager_and_is_threaded_through_builders() {
+        assert_eq!(HtmlProcessingMode::default(), HtmlProcessingMode::EagerDom);
+
+        let client = SiteClient::new([]);
+        let built = HtmlKind::builder()
+            .http_client(Arc::clone(&client) as Arc<dyn HttpClient>)
+            .build()
+            .expect("kind must build");
+        assert_eq!(built.mode, HtmlProcessingMode::EagerDom);
+
+        let built = HtmlKind::builder()
+            .http_client(Arc::clone(&client) as Arc<dyn HttpClient>)
+            .processing_mode(HtmlProcessingMode::Adaptive)
+            .build()
+            .expect("kind must build");
+        assert_eq!(built.mode, HtmlProcessingMode::Adaptive);
+
+        let built = HtmlKind::builder()
+            .http_client(client as Arc<dyn HttpClient>)
+            .build()
+            .expect("kind must build")
+            .with_processing_mode(HtmlProcessingMode::Adaptive);
+        assert_eq!(built.mode, HtmlProcessingMode::Adaptive);
+    }
+
+    #[test]
+    fn debug_output_never_forces_a_parse() {
+        let html = SynchronizedHtml::from_body(bytes::Bytes::from_static(b"<p>lazy</p>"));
+        let _ = format!("{html:?}");
+        assert!(!html.is_parsed());
     }
 }

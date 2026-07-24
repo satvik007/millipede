@@ -93,6 +93,7 @@ pub use millipede::HtmlError
 pub use millipede::HtmlKind
 pub use millipede::HtmlKindBuilder
 pub use millipede::HtmlLinkExtractor
+pub use millipede::HtmlProcessingMode
 pub use millipede::HttpAttemptSnapshot
 pub use millipede::HttpClient
 pub use millipede::HttpClientError

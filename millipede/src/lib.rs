@@ -101,7 +101,7 @@ pub use millipede_core::storage::{
 #[cfg(feature = "html")]
 pub use millipede_html::{
     HtmlContext, HtmlCrawler, HtmlError, HtmlKind, HtmlKindBuilder, HtmlLinkExtractor,
-    SynchronizedHtml,
+    HtmlProcessingMode, SynchronizedHtml,
 };
 #[cfg(feature = "http")]
 pub use millipede_http::{
