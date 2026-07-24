@@ -11,12 +11,20 @@
 //! asynchronous code.
 //!
 //! Parity contract (ADR-0009): for every document this pass accepts, the produced links —
-//! post-resolution, post-decoding — must be identical to what the DOM path produces. Constructs a
-//! spec tree builder may drop or re-home in ways a streaming matcher cannot mirror (`<select>`
-//! and `<frameset>` subtrees, whose illegal children html5ever discards) abort the pass with
-//! [`StreamError::RequiresDom`] so the caller falls back to the DOM path instead of risking
-//! divergence. Any rewriter failure likewise falls back; streaming can therefore never fail a
-//! request.
+//! post-resolution, post-decoding — must match what the DOM path produces in first-occurrence
+//! order per resolved URL. That includes foster-parented table content: html5ever re-homes such
+//! elements to *before* the enclosing table in the tree, but `scraper::Html::select` iterates
+//! nodes in creation (token) order, not document order, so the DOM path still observes them
+//! exactly where this pass does — including which `base[href]` counts as "first". The ordered
+//! differential tests below pin that guarantee so a scraper upgrade that changes `Select`
+//! iteration order fails loudly here. The one tolerated difference: html5ever clones active
+//! formatting elements (reconstruction / adoption agency), so the DOM path can emit the same
+//! href more than once; `EnqueueLinker` dedupes resolved URLs *before* `.limit()` truncation,
+//! which makes those clones frontier-invisible. Constructs a spec tree builder may *drop*
+//! (`<select>` and `<frameset>` subtrees, whose illegal children html5ever discards) abort the
+//! pass with [`StreamError::RequiresDom`] so the caller falls back to the DOM path instead of
+//! risking divergence. Any rewriter failure likewise falls back; streaming can therefore never
+//! fail a request.
 //!
 //! [`HtmlProcessingMode::Adaptive`]: crate::HtmlProcessingMode::Adaptive
 
@@ -273,20 +281,33 @@ mod tests {
         }
     }
 
-    fn identity_set(links: &[ExtractedLink]) -> BTreeSet<(String, String)> {
-        links.iter().map(resolved_identity).collect()
+    /// Frontier-observable projection of an extraction result: resolved identities in
+    /// first-occurrence order. `EnqueueLinker` dedupes candidates by resolved URL *before*
+    /// applying `.limit()` truncation (`enqueue.rs`), so duplicate links resolving to the same
+    /// URL are frontier-invisible while the relative order of distinct URLs is not — ordering
+    /// decides what `.limit(n)` keeps.
+    fn frontier_sequence(links: &[ExtractedLink]) -> Vec<(String, String)> {
+        let mut seen = BTreeSet::new();
+        links
+            .iter()
+            .map(resolved_identity)
+            .filter(|identity| seen.insert(identity.clone()))
+            .collect()
     }
 
-    /// Hard parity gate: on streaming-eligible documents the resolved URL set and request IDs
-    /// must be identical to the DOM path's; `RequiresDom` (static routing) is also acceptable
-    /// because the caller then runs the DOM path. Any other error fails the test.
-    fn assert_parity(document: &str) {
+    /// Hard parity gate: on streaming-eligible documents the deduplicated resolved-URL
+    /// sequence — order included — must be identical to the DOM path's; `RequiresDom` (static
+    /// routing) is also acceptable because the caller then runs the DOM path. Any other error
+    /// fails the test. Duplicates are projected out because html5ever clones active formatting
+    /// elements (see `frontier_sequence`); documents that cannot produce clones should use the
+    /// stricter [`assert_streams_identically`].
+    fn assert_frontier_parity(document: &str) {
         let dom = dom_links(document);
         match stream_links(document.as_bytes(), &document_url()) {
             Ok(streamed) => {
                 assert_eq!(
-                    identity_set(&streamed),
-                    identity_set(&dom),
+                    frontier_sequence(&streamed),
+                    frontier_sequence(&dom),
                     "streaming and DOM disagree on {document:?}\nstream: {streamed:?}\ndom: {dom:?}"
                 );
             }
@@ -412,7 +433,7 @@ mod tests {
             Err(StreamError::RequiresDom)
         ));
         // The fallback (DOM path) remains the reference behavior.
-        assert_parity(document);
+        assert_frontier_parity(document);
     }
 
     #[test]
@@ -469,20 +490,132 @@ mod tests {
     }
 
     #[test]
-    fn misnested_and_foster_parented_content_preserves_the_link_set() {
+    fn misnested_and_foster_parented_content_preserves_link_order() {
+        // Adoption agency: nested anchors both survive in start-tag order, but the outer
+        // anchor can be cloned (html5ever re-creates formatting elements), so these compare
+        // the deduplicated frontier sequence rather than raw output.
         for document in [
-            // Adoption agency: nested anchors both survive.
             r#"<a href="/outer"><div><a href="/inner">x</a></div></a>"#,
             r#"<b><a href="/one"><i></b>text</i></a>"#,
-            // Foster parenting: anchors directly inside table contexts are re-homed, never
-            // dropped, so the set is preserved (ordering is covered by set comparison because
-            // document order may legitimately differ from stream order).
+        ] {
+            assert_frontier_parity(document);
+        }
+        for document in [
+            // Foster parenting: html5ever re-homes these elements to *before* the table in the
+            // tree, but `scraper::Html::select` iterates in creation (token) order, so the DOM
+            // path still yields them exactly where the stream does. Ordered identity is the
+            // contract — `.limit()` truncation depends on it.
             r#"<table><tr><td><a href="/cell">c</a></td></tr><a href="/fostered">f</a></table>"#,
             r#"<table><a href="/fostered">f</a><tr><td><a href="/cell">c</a></td></tr></table>"#,
             r#"<table><base href="/fostered-base/"><tr><td><a href="child">c</a></td></tr></table>"#,
         ] {
-            assert_parity(document);
+            assert_streams_identically(document);
         }
+    }
+
+    /// Regression for the adversarial-review finding on ADR-0009: a `<base>` in a foster-prone
+    /// position (directly inside `<table>`, outside any cell) is re-homed by html5ever to
+    /// *before* the table — ahead of a `<base>` that appears earlier in source order inside a
+    /// cell. If the DOM path picked its first base in document order, the two engines would
+    /// resolve against different bases and produce different `RequestId`s. It does not:
+    /// `scraper::Html::select` iterates in creation (token) order, so both paths pick `/cell/`.
+    /// This test pins that choice with full ordered identity so a scraper upgrade that changes
+    /// `Select` iteration order fails here instead of silently splitting the frontier.
+    #[test]
+    fn fostered_base_after_cell_base_does_not_change_the_effective_base() {
+        let document = r#"<table><tr><td><base href="/cell/"><a href="one"></a></td></tr><base href="/foster/"><a href="two"></a></table>"#;
+        let links = stream_links(document.as_bytes(), &document_url()).expect("must stream");
+        assert_eq!(links.len(), 2);
+        assert_eq!(
+            links[0].base.as_ref().map(Url::as_str),
+            Some("https://example.test/cell/"),
+            "the first base in token order governs, not the fostered one"
+        );
+        assert_streams_identically(document);
+    }
+
+    /// Fostered anchors and `.limit()`-style truncation: ordering decides which URLs survive
+    /// `EnqueueLinksOptions::limit`, so ordered parity (not set parity) is asserted, including
+    /// the truncated prefix both engines would feed the frontier.
+    #[test]
+    fn fostered_anchor_ordering_survives_limit_truncation() {
+        let document = r#"<table><tr><td><a href="alpha"></a></td></tr><a href="/fostered"></a><tr><td><a href="omega"></a></td></tr></table>"#;
+        assert_streams_identically(document);
+        let dom = dom_links(document);
+        let streamed = stream_links(document.as_bytes(), &document_url()).expect("must stream");
+        // `.limit(1)` keeps the first deduplicated resolved URL; both engines must agree on it.
+        assert_eq!(
+            frontier_sequence(&streamed)[..1],
+            frontier_sequence(&dom)[..1]
+        );
+    }
+
+    /// Anchors inside `td`/`th`/`caption` subtrees are not foster-prone and must keep
+    /// streaming — table-bearing pages are the common case and may not be routed to the DOM.
+    #[test]
+    fn table_cell_anchors_keep_streaming_in_document_order() {
+        for document in [
+            r#"<table><tr><td><a href="/one"></a></td><th><a href="/two"></a></th></tr></table><a href="/after"></a>"#,
+            r#"<a href="/before"></a><table><caption><a href="/cap"></a></caption><tr><td><base href="/cell/"><a href="rel"></a></td></tr></table>"#,
+            r#"<table><tbody><tr><td><table><tr><td><a href="/nested"></a></td></tr></table></td></tr></tbody></table>"#,
+        ] {
+            let result = stream_links(document.as_bytes(), &document_url());
+            assert!(
+                result.is_ok(),
+                "cell-contained anchors must not route to the DOM path: {document:?}"
+            );
+            assert_streams_identically(document);
+        }
+    }
+
+    /// Adversarial table markup where lol_html's open-element bookkeeping diverges from
+    /// html5ever's insertion modes (mismatched end tags crossing the table, implied cell
+    /// closes, fostered foreign subtrees, colgroup ejection, template-wrapped tables). Creation
+    /// order still equals token order for every anchor and base, so ordered parity holds
+    /// without routing any of these to the DOM path.
+    #[test]
+    fn adversarial_table_markup_streams_in_order() {
+        for document in [
+            // `</div>` closes nothing in html5ever (the table blocks scope) yet pops the table
+            // in lol_html's selector stack; the later base/anchor are fostered either way.
+            r#"<div><table><tr><td>x</td></tr></div><base href="/foster/"><a href="y"></a></table>"#,
+            r#"<div><table></div><a href="/still-fostered">z</a></table>"#,
+            // A new `<tr>` implicitly closes the open cell; the following anchor is fostered.
+            r#"<table><tr><td>x<tr><a href="/fostered-implicit"></a><tr><td><a href="/cell2"></a></table>"#,
+            r#"<table><tr><td>x</tr><a href="/after-tr"></a><tr><td><a href="/c"></a></table>"#,
+            // Fostered `<svg>` subtree carrying anchors, after an in-cell anchor.
+            r#"<table><tr><td><a href="/cell"></a></td></tr><svg><a href="/svg-fostered"></a></svg></table>"#,
+            r#"<table><tr><td><a href="/cell"></a></td></tr><svg><td><a href="/svg-td"></a></td></svg></table>"#,
+            // `<table>` is a foreign-content breakout tag: this is a real HTML table.
+            r#"<svg><table><tr><td><a href="/breakout"></a></td></tr></table></svg><a href="/after"></a>"#,
+            // `</template>` implicitly closes the unclosed table inside it.
+            r#"<template><table><tr><td><a href="/tpl-cell"></a></template><a href="/after-tpl"></a>"#,
+            // Nested tables with a fostered anchor in the inner one.
+            r#"<table><tr><td><table><a href="/inner-fostered"></a><tr><td><a href="/inner-cell"></a></table><a href="/outer"></a></td></tr></table>"#,
+            // Anything inside `<colgroup>` is ejected and fostered.
+            r#"<table><colgroup><a href="/in-colgroup"></a></colgroup><tr><td><a href="/cell"></a></table>"#,
+            // Caption content stays in place; the sibling anchor is fostered.
+            r#"<table><caption><a href="/cap"></a></caption><a href="/fostered"></a><tr><td><a href="/cell"></a></table>"#,
+            // An `<a>` left open across a table (active formatting element + fostering).
+            r#"<a href="/spanning">t<table><tr><td><a href="/cell"></a></td></tr></table>rest</a>"#,
+        ] {
+            assert_streams_identically(document);
+        }
+    }
+
+    /// html5ever clones active formatting elements when reconstructing them (`<a>` is one), so
+    /// the DOM path can emit the same href twice where the stream emits it once. The clone
+    /// resolves to the same URL, and `EnqueueLinker` dedupes resolved URLs before `.limit()`
+    /// truncation, so the frontier — order included — is identical. This is the only tolerated
+    /// raw-sequence difference between the two engines.
+    #[test]
+    fn reconstructed_formatting_anchor_clones_are_frontier_invisible() {
+        let document = r#"<p><a href="/x">t<p>more text"#;
+        let dom = dom_links(document);
+        assert_eq!(dom.len(), 2, "pin the html5ever clone behavior");
+        let streamed = stream_links(document.as_bytes(), &document_url()).expect("must stream");
+        assert_eq!(streamed.len(), 1);
+        assert_eq!(frontier_sequence(&streamed), frontier_sequence(&dom));
     }
 
     #[test]
@@ -545,6 +678,40 @@ mod tests {
             (arb_href(), arb_href()).prop_map(|(a, b)| format!(
                 "<table><tr><td><a href=\"{a}\">c</a></td></tr><a href=\"{b}\">f</a></table>"
             )),
+            // Foster-prone table content: anchors and bases directly inside the table (outside
+            // any cell), before, between, and after rows.
+            (arb_href(), arb_href(), arb_href()).prop_map(|(a, b, c)| format!(
+                "<table><a href=\"{a}\">f</a><tr><td><a href=\"{b}\">c</a></td></tr>\
+                 <base href=\"{c}\"></table>"
+            )),
+            (arb_href(), arb_href()).prop_map(|(a, b)| format!(
+                "<table><base href=\"{a}\"><tr><td><base href=\"{b}\"><a href=\"rel\">c</a>\
+                 </td></tr></table>"
+            )),
+            // Implied cell close: the second `<tr>` closes the open cell, fostering what follows.
+            (arb_href(), arb_href()).prop_map(|(a, b)| format!(
+                "<table><tr><td><a href=\"{a}\">c</a><tr><a href=\"{b}\">f</a></table>"
+            )),
+            // Mismatched end tag crossing the table: `</div>` is ignored by html5ever (scope)
+            // but pops the table in lol_html's selector stack.
+            (arb_href(), arb_href()).prop_map(|(a, b)| format!(
+                "<div><table><tr><td><a href=\"{a}\">c</a></div><a href=\"{b}\">f</a></table>"
+            )),
+            // Anything inside `<colgroup>` is ejected and fostered.
+            arb_href().prop_map(|h| format!(
+                "<table><colgroup><a href=\"{h}\">f</a></colgroup><tr><td>x</td></tr></table>"
+            )),
+            // Fostered foreign subtree carrying an anchor.
+            (arb_href(), arb_href()).prop_map(|(a, b)| format!(
+                "<table><tr><td><a href=\"{a}\">c</a></td></tr><svg><a href=\"{b}\">s</a></svg></table>"
+            )),
+            // Unclosed anchor across block boundaries: html5ever reconstructs (clones) it, so
+            // the DOM path emits duplicates the frontier projection must absorb.
+            (arb_href(), arb_href()).prop_map(|(a, b)| format!(
+                "<p><a href=\"{a}\">t<p>u<a href=\"{b}\">v</a>"
+            )),
+            // Bare table fragments outside any table.
+            arb_href().prop_map(|h| format!("<td><a href=\"{h}\">t</a></td>")),
             (arb_href(), arb_href()).prop_map(|(a, b)| format!(
                 "<a href=\"{a}\"><div><a href=\"{b}\">nested</a></div></a>"
             )),
@@ -587,16 +754,16 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(256))]
 
         /// The parity contract, fuzzed: on every generated document the streaming pass either
-        /// produces the DOM path's resolved URL set and request IDs exactly, or statically
-        /// routes to the DOM path.
+        /// produces the DOM path's deduplicated resolved-URL sequence — request IDs and order
+        /// included — or statically routes to the DOM path.
         #[test]
         fn differential_streaming_matches_dom_or_routes_to_it(document in arb_document()) {
             let dom = dom_links(&document);
             match stream_links(document.as_bytes(), &document_url()) {
                 Ok(streamed) => {
                     prop_assert_eq!(
-                        identity_set(&streamed),
-                        identity_set(&dom),
+                        frontier_sequence(&streamed),
+                        frontier_sequence(&dom),
                         "divergence on {}",
                         document
                     );
@@ -608,19 +775,35 @@ mod tests {
             }
         }
 
-        /// Base handling, fuzzed with 0–3 `<base>` tags in arbitrary positions: whichever path
-        /// runs, every link must carry the same effective base.
+        /// Base handling, fuzzed with 0–3 `<base>` tags in arbitrary positions — including
+        /// foster-prone positions directly inside a `<table>` — plus anchors before or after:
+        /// whichever path runs, every link must resolve identically and carry the same
+        /// effective base, in the same order.
         #[test]
         fn differential_first_base_semantics(
             bases in proptest::collection::vec(arb_href(), 0..3),
             anchors in proptest::collection::vec(arb_href(), 1..4),
             base_first in proptest::bool::ANY,
+            bases_in_table in proptest::bool::ANY,
         ) {
             let mut document = String::new();
-            let base_tags: String = bases
-                .iter()
-                .map(|href| format!("<base href=\"{href}\">"))
-                .collect();
+            let base_tags: String = if bases_in_table {
+                // Every base is foster-prone: directly inside the table, around a row.
+                let mut tags = String::from("<table>");
+                for (index, href) in bases.iter().enumerate() {
+                    if index == 1 {
+                        tags.push_str("<tr><td>cell</td></tr>");
+                    }
+                    tags.push_str(&format!("<base href=\"{href}\">"));
+                }
+                tags.push_str("</table>");
+                tags
+            } else {
+                bases
+                    .iter()
+                    .map(|href| format!("<base href=\"{href}\">"))
+                    .collect()
+            };
             let anchor_tags: String = anchors
                 .iter()
                 .map(|href| format!("<a href=\"{href}\">t</a>"))
@@ -636,16 +819,14 @@ mod tests {
             let dom = dom_links(&document);
             match stream_links(document.as_bytes(), &document_url()) {
                 Ok(streamed) => {
-                    prop_assert_eq!(identity_set(&streamed), identity_set(&dom));
-                    let stream_bases: BTreeSet<_> = streamed
-                        .iter()
-                        .filter_map(|link| link.base.as_ref().map(Url::to_string))
-                        .collect();
-                    let dom_bases: BTreeSet<_> = dom
-                        .iter()
-                        .filter_map(|link| link.base.as_ref().map(Url::to_string))
-                        .collect();
-                    prop_assert_eq!(stream_bases, dom_bases);
+                    prop_assert_eq!(frontier_sequence(&streamed), frontier_sequence(&dom));
+                    let effective_bases = |links: &[ExtractedLink]| -> Vec<String> {
+                        links
+                            .iter()
+                            .filter_map(|link| link.base.as_ref().map(Url::to_string))
+                            .collect()
+                    };
+                    prop_assert_eq!(effective_bases(&streamed), effective_bases(&dom));
                 }
                 Err(StreamError::RequiresDom) => {}
                 Err(error) => return Err(TestCaseError::fail(format!(

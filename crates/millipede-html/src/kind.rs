@@ -229,8 +229,9 @@ pub enum HtmlError {
 /// default-selector link discovery.
 ///
 /// The mode governs lazy materialization *and* extraction dispatch, never results: for every
-/// response, both modes discover the same resolved URLs, unique keys, and request IDs, so the
-/// crawl frontier is identical (ADR-0009's parity contract).
+/// response, both modes discover the same resolved URLs, unique keys, and request IDs, in the
+/// same first-occurrence order — so the crawl frontier is identical, including under
+/// `.limit()` truncation (ADR-0009's parity contract).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HtmlProcessingMode {
@@ -851,6 +852,11 @@ mod processing_mode_tests {
     /// awaits after touching the DOM because a timeout, like any Tokio timer, can only be
     /// observed at an await point — which is also how real handlers behave (storage pushes,
     /// enqueues) after DOM work.
+    /// Debug-profile only: the assertion needs the 4 MiB parse to overrun the
+    /// 200 ms handler budget, which release-profile parsing is fast enough to
+    /// beat. The timing *attribution* (parse inside the handler window) is
+    /// profile-independent; only this overrun-based observation of it isn't.
+    #[cfg(debug_assertions)]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn adaptive_first_dom_access_counts_against_the_handler_timeout() {
         let mut big = String::with_capacity(4 * 1024 * 1024);

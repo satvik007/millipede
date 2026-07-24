@@ -94,8 +94,11 @@ resolution with invalid-base fallback to the document URL and later bases ignore
 applied after the pass so an anchor preceding its `<base>` is still governed by it.
 
 **Parity contract (hard gate):** for every response where the streaming row can run, the
-resolved, admitted URL set — post `resolve_raw_url`, post entity decode, post strategy/host
-filtering — and therefore unique keys and `RequestId`s must be identical to the DOM path's. The
+resolved, admitted URL sequence — post `resolve_raw_url`, post entity decode, post strategy/host
+filtering, deduplicated by resolved URL — and therefore unique keys and `RequestId`s must be
+identical to the DOM path's, **order included**: `EnqueueLinker` dedupes candidates by resolved
+URL before applying `.limit()` truncation (`enqueue.rs`), so relative order of distinct URLs
+decides what a limited enqueue keeps, while same-URL duplicates are frontier-invisible. The
 dispatch decision is thereby frontier-invisible. Enforcement:
 
 - **Entity decoding.** lol_html returns raw attribute bytes ("The value may have HTML/XML
@@ -115,9 +118,32 @@ dispatch decision is thereby frontier-invisible. Enforcement:
   scripting enabled, and lol_html's tree-builder simulator matches), foreign content (SVG and
   MathML anchors match in both; `xlink:href` matches in neither; CDATA-in-foreign is fed
   through lol_html's tree-builder feedback), misnesting/adoption-agency (elements survive in
-  both), foster parenting (elements are re-homed, never dropped — the URL *set* is preserved;
-  document order may differ from stream order, which the set-based contract absorbs), and
-  duplicate attributes (both keep the first).
+  both), and duplicate attributes (both keep the first).
+- **Foster parenting and iteration order.** html5ever re-homes content that appears illegally
+  inside `<table>` (between the table and its rows/cells) to *before* the table — including
+  `<base>` and `<a href>` — so document order genuinely differs from source order there. This
+  does **not** diverge the two engines, and not because sets absorb it: `scraper::Html::select`
+  iterates `tree.nodes()` in node-creation order, which equals token order, which equals stream
+  order. Both paths therefore observe fostered anchors — and pick the first `base[href]` — in
+  identical order, so a fostered base can never change the effective base out from under the
+  streaming pass, and `.limit()` truncation sees the same prefix. This is a load-bearing
+  property of scraper's `Select` (an implementation detail, not a documented guarantee): the
+  ordered differential fixtures and property tests pin it, so a scraper upgrade that switches
+  `Select` to document-order traversal fails those tests instead of silently splitting the
+  frontier. Adversarial variants are pinned too, where lol_html's open-element bookkeeping
+  differs from html5ever's insertion modes (mismatched end tags crossing the table, implied
+  cell closes, fostered foreign subtrees, `<colgroup>` ejection): creation order still equals
+  token order, so no table construct is routed to the DOM path and table-bearing pages keep
+  streaming at full speed.
+- **Formatting-element clones.** html5ever clones active formatting elements (`<a>` is one)
+  during reconstruction and the adoption agency, so the DOM path can emit the same href more
+  than once where the stream emits it once (for example `<p><a href="/x">t<p>more`). The clone
+  carries identical attributes and resolves to the same URL; within-page dedup runs before
+  `.limit()`, so the duplicates are frontier-invisible. This is the only tolerated
+  raw-sequence difference; differential tests compare deduplicated ordered sequences (and
+  strict raw sequences on clone-free fixtures). Residual observable: per-candidate skip
+  reports (for example `StrategyExcluded`) are emitted before dedup, so a *skipped* duplicated
+  link yields one more skip report under the DOM path than under streaming.
 - **Fallback.** Any genuine rewriter error discards the partial result and falls back to the DOM
   path — streaming can never fail a request. A successful-but-divergent parse must never trigger
   the fallback; divergence is caught by the differential tests and the cross-mode conformance
