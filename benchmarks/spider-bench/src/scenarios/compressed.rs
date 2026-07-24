@@ -51,6 +51,22 @@ const FILLER_ROW: &str = "<tr><td class=\"sku\">SKU-4711</td>\
 /// Builds the `compressed` scenario for the given run-nonce (and optional
 /// depth override for smoke runs; the headline row uses the default depth 12).
 pub fn build(nonce: &str, depth: Option<u32>) -> anyhow::Result<ScenarioSpec> {
+    build_inner(nonce, depth, true)
+}
+
+/// Builds the `compressed-identity` control: byte-identical corpus, expected
+/// values, and per-page work as `compressed`, but `SiteSpec.gzip = false`, so
+/// every body ships identity-encoded. Comparing this row's wall/CPU medians
+/// against `compressed` isolates the gzip-decompression share of the gap
+/// (bottleneck B2 in the perf plan): decoded bytes, checksums, and all
+/// validation gates are identical across the pair by construction; only the
+/// transport encoding differs (observable via `server.accept_encoding_*` and
+/// `bytes_on_wire`).
+pub fn build_identity(nonce: &str, depth: Option<u32>) -> anyhow::Result<ScenarioSpec> {
+    build_inner(nonce, depth, false)
+}
+
+fn build_inner(nonce: &str, depth: Option<u32>, gzip: bool) -> anyhow::Result<ScenarioSpec> {
     let depth = depth.unwrap_or(DEFAULT_DEPTH);
     anyhow::ensure!(
         (1..=16).contains(&depth),
@@ -67,13 +83,17 @@ pub fn build(nonce: &str, depth: Option<u32>) -> anyhow::Result<ScenarioSpec> {
         pages,
         latency: None,
         redirects: BTreeMap::new(),
-        gzip: true,
+        gzip,
     };
     // expected_from_site sums the identity (decoded) bodies, so for the
     // default depth Expected.decoded_bytes == 4095 * 32768 exactly.
     let expected = expected_from_site(&site, None, None);
     Ok(ScenarioSpec {
-        name: "compressed",
+        name: if gzip {
+            "compressed"
+        } else {
+            "compressed-identity"
+        },
         root_path: format!("/{nonce}/p/0"),
         site,
         expected,

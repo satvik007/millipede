@@ -35,7 +35,10 @@ pub fn build(nonce: &str, depth: Option<u32>) -> anyhow::Result<ScenarioSpec> {
 
     let mut pages = BTreeMap::new();
     for i in 0..page_count {
-        pages.insert(format!("/{nonce}/p/{i}"), render_page(nonce, i, page_count)?);
+        pages.insert(
+            format!("/{nonce}/p/{i}"),
+            render_page(nonce, i, page_count)?,
+        );
     }
     let site = SiteSpec {
         pages,

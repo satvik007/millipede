@@ -17,7 +17,13 @@ pub mod spider;
 /// Engine selector for the child `run` subcommand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Engine {
+    /// Headline millipede configuration (today `EagerDom`; the disclosed
+    /// `Adaptive` opt-in lands after Track A — see `engines/millipede.rs`).
     Millipede,
+    /// Explicit `HtmlProcessingMode::Adaptive` millipede row, used by the
+    /// `conformance` mode-parity gate. Fails with a clear error until
+    /// Track A merges.
+    MillipedeAdaptive,
     Spider,
     Gocolly,
     Crawlee,
@@ -28,12 +34,49 @@ impl Engine {
     pub fn as_str(self) -> &'static str {
         match self {
             Engine::Millipede => "millipede",
+            Engine::MillipedeAdaptive => "millipede-adaptive",
             Engine::Spider => "spider",
             Engine::Gocolly => "gocolly",
             Engine::Crawlee => "crawlee",
             Engine::Baseline => "baseline",
         }
     }
+}
+
+/// Env var enabling phase-level timing in the millipede engine driver
+/// (final-plan §4 S4). Set to any non-empty value other than `0`; children
+/// inherit the orchestrator's environment, so exporting it before
+/// `orchestrate` instruments every millipede trial. Off by default: the
+/// per-page `Instant` reads stay out of headline timed regions.
+pub const PHASE_TIMING_ENV: &str = "SPIDER_BENCH_PHASES";
+
+/// Whether phase timing is enabled for this process.
+pub fn phase_timing_enabled() -> bool {
+    std::env::var_os(PHASE_TIMING_ENV).is_some_and(|value| !value.is_empty() && value != "0")
+}
+
+/// Cumulative wall-time spent inside instrumented handler sections, summed
+/// over all handler invocations (so with 4 workers the sums can exceed the
+/// trial wall clock). `residual` CPU — engine scheduling, HTTP transport,
+/// body buffering, and (in `EagerDom`) the pre-handler DOM parse — is what
+/// remains after subtracting `handler_ms` from the trial's `cpu_user+cpu_sys`
+/// (computed in the report; handler sections are CPU-bound on loopback).
+//
+// TODO(track-a): once `HtmlProcessingMode` lands, add a DOM-materialization
+// counter/time (first `ctx.html` touch under `Adaptive`) so lazy-parse counts
+// become directly observable instead of folding into `extract_ms`.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct PhaseTimings {
+    /// Total time inside the request handler body.
+    pub handler_ms: f64,
+    /// Count/byte-sum/checksum accounting (excludes `extract_ms`).
+    pub accounting_ms: f64,
+    /// Extraction-row DOM work or conformance frontier recording.
+    pub extract_ms: f64,
+    /// `enqueue.options().send()` — link extraction + admission + queueing.
+    pub enqueue_ms: f64,
+    /// Handler invocations instrumented (equals pages on a valid trial).
+    pub handler_calls: u64,
 }
 
 /// What an engine driver observed for one trial (engine-side view; the
@@ -50,6 +93,9 @@ pub struct EngineOutcome {
     pub digest: Digest,
     /// Engine-side validation failures (non-empty invalidates the trial).
     pub errors: Vec<String>,
+    /// Phase-level timing decomposition, present only when
+    /// [`PHASE_TIMING_ENV`] opted in (millipede driver only).
+    pub phases: Option<PhaseTimings>,
 }
 
 /// Thread-safe accumulator shared by handler/drain tasks. Checksum and byte
@@ -66,14 +112,15 @@ pub struct Accum {
 impl Accum {
     /// Performs the shared per-page work on one decoded body.
     ///
-    /// `parse` lazily supplies a parsed DOM for extraction rows; raw rows
-    /// never invoke it (no re-parse anywhere on raw rows — review A-4).
+    /// `parse` lazily supplies a parsed DOM for extraction rows (or the
+    /// frontier record for the conformance gate); plain accounting rows never
+    /// invoke it (no re-parse anywhere on raw rows — review A-4).
     pub fn record_body(&self, work: &PageWork, body: &[u8], parse: impl FnOnce(&mut Digest)) {
         self.count.fetch_add(1, Ordering::AcqRel);
         self.bytes.fetch_add(body.len() as u64, Ordering::AcqRel);
         self.checksum
             .fetch_add(body_checksum(body), Ordering::AcqRel);
-        if matches!(work, PageWork::Extract(_)) {
+        if matches!(work, PageWork::Extract(_) | PageWork::FrontierConformance) {
             let mut local = Digest::default();
             parse(&mut local);
             self.digest
@@ -98,6 +145,7 @@ impl Accum {
             checksum: self.checksum.load(Ordering::Acquire),
             digest: *self.digest.lock().expect("digest mutex poisoned"),
             errors,
+            phases: None,
         }
     }
 }
@@ -110,7 +158,24 @@ pub async fn run(
     root_url: &str,
 ) -> anyhow::Result<EngineOutcome> {
     match engine {
-        Engine::Millipede => millipede::run(spec, concurrency, root_url).await,
+        Engine::Millipede => {
+            millipede::run(
+                spec,
+                concurrency,
+                root_url,
+                millipede::ProcessingMode::EagerDom,
+            )
+            .await
+        }
+        Engine::MillipedeAdaptive => {
+            millipede::run(
+                spec,
+                concurrency,
+                root_url,
+                millipede::ProcessingMode::Adaptive,
+            )
+            .await
+        }
         Engine::Spider => spider::run(spec, concurrency, root_url).await,
         Engine::Gocolly | Engine::Crawlee => {
             anyhow::bail!(
