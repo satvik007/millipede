@@ -6,6 +6,7 @@ use std::sync::Arc;
 use criterion::{BatchSize, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use millipede_core::{
     crawler::{BasicContext, BasicKind, Crawler},
+    events::EventStream,
     request::Request,
 };
 use millipede_storage_memory::MemoryStorageClient;
@@ -22,8 +23,8 @@ fn requests() -> Vec<Request> {
         .collect()
 }
 
-fn fresh_crawler() -> Crawler<BasicKind> {
-    tokio::task::block_in_place(|| {
+fn fresh_crawler(subscribe_to_events: bool) -> (Crawler<BasicKind>, Option<EventStream>) {
+    let crawler = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
             Crawler::builder(BasicKind)
                 .storage_client(Arc::new(MemoryStorageClient::new()))
@@ -33,7 +34,9 @@ fn fresh_crawler() -> Crawler<BasicKind> {
                 .await
                 .unwrap()
         })
-    })
+    });
+    let events = subscribe_to_events.then(|| crawler.events());
+    (crawler, events)
 }
 
 fn engine_overhead(c: &mut Criterion) {
@@ -42,16 +45,21 @@ fn engine_overhead(c: &mut Criterion) {
     let mut group = c.benchmark_group("engine_overhead");
     group.throughput(Throughput::Elements(REQUEST_COUNT as u64));
 
-    group.bench_function("run_200", |b| {
-        b.to_async(&runtime).iter_batched(
-            || (fresh_crawler(), synthetic_requests.clone()),
-            |(crawler, requests)| async move {
-                let statistics = black_box(crawler.run(requests).await.unwrap());
-                (crawler, statistics)
-            },
-            BatchSize::SmallInput,
-        );
-    });
+    for (name, subscribe_to_events) in [("sessions_off", false), ("sessions_on", true)] {
+        group.bench_function(name, |b| {
+            b.to_async(&runtime).iter_batched(
+                || {
+                    let (crawler, events) = fresh_crawler(subscribe_to_events);
+                    (crawler, synthetic_requests.clone(), events)
+                },
+                |(crawler, requests, events)| async move {
+                    let statistics = crawler.run(requests).await.unwrap();
+                    black_box((crawler, statistics, events))
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
 
     group.finish();
 }

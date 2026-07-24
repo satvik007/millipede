@@ -13,7 +13,7 @@ use millipede_core::{
     },
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     fmt,
     sync::Mutex,
     time::{Duration, Instant},
@@ -28,16 +28,21 @@ pub struct MemoryRequestQueue {
 }
 
 struct QueueState {
-    dedup: HashMap<String, RequestId>,
-    handled: HashSet<String>,
+    dedup: HashMap<String, DedupEntry>,
     pending: Frontier,
-    in_flight: HashMap<u64, LeasedRequest>,
+    in_flight: HashMap<u64, LeasedIdentity>,
     handled_count: u64,
     next_lease_id: u64,
 }
 
-struct LeasedRequest {
-    request: Request,
+struct DedupEntry {
+    id: RequestId,
+    handled: bool,
+}
+
+struct LeasedIdentity {
+    unique_key: String,
+    request_id: RequestId,
     expires_at: Instant,
 }
 
@@ -64,7 +69,6 @@ impl MemoryRequestQueue {
             name: name.into(),
             state: Mutex::new(QueueState {
                 dedup: HashMap::new(),
-                handled: HashSet::new(),
                 pending: Frontier::new(policy),
                 in_flight: HashMap::new(),
                 handled_count: 0,
@@ -75,31 +79,35 @@ impl MemoryRequestQueue {
 
     fn add_locked(state: &mut QueueState, request: Request, opts: &AddOptions) -> QueueOpInfo {
         let unique_key = request.unique_key.clone();
-        if let Some(request_id) = state.dedup.get(&unique_key) {
-            return ProcessedRequest {
-                request_id: request_id.clone(),
-                unique_key: unique_key.clone(),
+        match state.dedup.entry(unique_key.clone()) {
+            std::collections::hash_map::Entry::Occupied(entry) => ProcessedRequest {
+                request_id: entry.get().id.clone(),
+                unique_key,
                 was_already_present: true,
-                was_already_handled: state.handled.contains(&unique_key),
-            };
-        }
-
-        let request_id = request.id.clone();
-        state.dedup.insert(unique_key.clone(), request_id.clone());
-        if opts.forefront {
-            state.pending.push_front(request);
-        } else {
-            state.pending.push_back(request);
-        }
-        ProcessedRequest {
-            request_id,
-            unique_key,
-            was_already_present: false,
-            was_already_handled: false,
+                was_already_handled: entry.get().handled,
+            },
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let request_id = request.id.clone();
+                entry.insert(DedupEntry {
+                    id: request_id.clone(),
+                    handled: false,
+                });
+                if opts.forefront {
+                    state.pending.push_front(request);
+                } else {
+                    state.pending.push_back(request);
+                }
+                ProcessedRequest {
+                    request_id,
+                    unique_key,
+                    was_already_present: false,
+                    was_already_handled: false,
+                }
+            }
         }
     }
 
-    fn remove_lease(state: &mut QueueState, lease_id: &LeaseId) -> StorageResult<LeasedRequest> {
+    fn remove_lease(state: &mut QueueState, lease_id: &LeaseId) -> StorageResult<LeasedIdentity> {
         state
             .in_flight
             .remove(&lease_id.as_u64())
@@ -144,8 +152,9 @@ impl RequestQueue for MemoryRequestQueue {
         let expires_at = Instant::now() + LEASE_TTL;
         state.in_flight.insert(
             raw_lease_id,
-            LeasedRequest {
-                request: request.clone(),
+            LeasedIdentity {
+                unique_key: request.unique_key.clone(),
+                request_id: request.id.clone(),
                 expires_at,
             },
         );
@@ -160,7 +169,17 @@ impl RequestQueue for MemoryRequestQueue {
         let mut state = self.state.lock().expect("request queue mutex poisoned");
         let leased = Self::remove_lease(&mut state, &lease.lease_id)?;
         state.handled_count += 1;
-        state.handled.insert(leased.request.unique_key);
+        match state.dedup.entry(leased.unique_key) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().handled = true;
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(DedupEntry {
+                    id: leased.request_id,
+                    handled: true,
+                });
+            }
+        }
         Ok(())
     }
 
@@ -215,5 +234,61 @@ impl RequestQueue for MemoryRequestQueue {
     async fn pending_count(&self) -> StorageResult<u64> {
         let state = self.state.lock().expect("request queue mutex poisoned");
         Ok(state.pending.len() as u64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(url: &str) -> Request {
+        Request::get(url).build().unwrap()
+    }
+
+    #[tokio::test]
+    async fn mutated_lease_marks_the_stored_identity_handled() {
+        let queue = MemoryRequestQueue::new("mutated-lease");
+        let original = request("https://example.com/original");
+        let original_key = original.unique_key.clone();
+        let _ = queue
+            .add(original.clone(), AddOptions::default())
+            .await
+            .unwrap();
+
+        let mut lease = queue.fetch_next().await.unwrap().unwrap();
+        lease.request.unique_key = "forged-mutated-key".to_owned();
+        queue.mark_handled(lease).await.unwrap();
+
+        let duplicate = queue.add(original, AddOptions::default()).await.unwrap();
+        assert_eq!(duplicate.unique_key, original_key);
+        assert!(duplicate.was_already_present);
+        assert!(duplicate.was_already_handled);
+        assert_eq!(queue.handled_count().await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn forged_lease_id_is_rejected() {
+        let queue = MemoryRequestQueue::new("forged-lease");
+        let _ = queue
+            .add(
+                request("https://example.com/original"),
+                AddOptions::default(),
+            )
+            .await
+            .unwrap();
+        let lease = queue.fetch_next().await.unwrap().unwrap();
+        let forged_id = LeaseId::new(lease.lease_id.as_u64() + 1);
+        let forged = Lease {
+            request: request("https://example.com/forged"),
+            lease_id: forged_id.clone(),
+            expires_at: lease.expires_at,
+        };
+
+        assert!(matches!(
+            queue.mark_handled(forged).await,
+            Err(StorageError::LeaseNotFound { lease_id }) if lease_id == forged_id
+        ));
+        queue.mark_handled(lease).await.unwrap();
+        assert_eq!(queue.handled_count().await.unwrap(), 1);
     }
 }
