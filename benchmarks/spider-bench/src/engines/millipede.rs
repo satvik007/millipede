@@ -21,25 +21,81 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use millipede::{
     CrawlPolicy, Crawler, EnqueueStrategy, HtmlContext, HtmlKind, HttpKind, MemoryStorageClient,
     SkipReason,
 };
 
-use crate::engines::{Accum, EngineOutcome};
+use crate::engines::{Accum, EngineOutcome, PhaseTimings, phase_timing_enabled};
 use crate::scenario::{PageWork, TrialSpec};
+use crate::scenarios::conformance::frontier_record;
+
+/// Which `HtmlProcessingMode` the driver requests from millipede.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessingMode {
+    /// Today's default: eager full-DOM parse in `HtmlKind::execute`.
+    EagerDom,
+    /// Lazy DOM + adaptive streaming link extraction (Track A). Requesting
+    /// it before Track A merges fails with a clear error rather than
+    /// silently measuring `EagerDom` and vacuously passing the parity gate.
+    Adaptive,
+}
+
+/// Cumulative phase wall-time (ns) recorded by the handler when
+/// [`crate::engines::PHASE_TIMING_ENV`] opts in.
+#[derive(Default)]
+struct PhaseAccum {
+    handler_ns: AtomicU64,
+    record_ns: AtomicU64,
+    extract_ns: AtomicU64,
+    enqueue_ns: AtomicU64,
+    handler_calls: AtomicU64,
+}
+
+impl PhaseAccum {
+    fn add(counter: &AtomicU64, since: Instant) {
+        let ns = u64::try_from(since.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        counter.fetch_add(ns, Ordering::AcqRel);
+    }
+
+    /// Reads through `&self`: like `Accum`, the crawler permanently retains
+    /// its handler closure (and thus an `Arc<PhaseAccum>` clone), so the
+    /// accumulator can never be unwrapped after `run()`.
+    fn timings(&self) -> PhaseTimings {
+        let ms = |counter: &AtomicU64| counter.load(Ordering::Acquire) as f64 / 1e6;
+        let record_ns = self.record_ns.load(Ordering::Acquire);
+        let extract_ns = self.extract_ns.load(Ordering::Acquire);
+        PhaseTimings {
+            handler_ms: ms(&self.handler_ns),
+            // record_body wraps the extract closure; report them disjointly.
+            accounting_ms: record_ns.saturating_sub(extract_ns) as f64 / 1e6,
+            extract_ms: extract_ns as f64 / 1e6,
+            enqueue_ms: ms(&self.enqueue_ns),
+            handler_calls: self.handler_calls.load(Ordering::Acquire),
+        }
+    }
+}
 
 pub async fn run(
     spec: &TrialSpec,
     concurrency: usize,
     root_url: &str,
+    mode: ProcessingMode,
 ) -> anyhow::Result<EngineOutcome> {
     let expected = spec.expected.pages;
     let work = spec.work;
     let accum = Arc::new(Accum::default());
     let truncated = Arc::new(AtomicU64::new(0));
+    // Origin prefix for conformance frontier records (server-relative keys).
+    let origin: Arc<str> = url::Url::parse(root_url)?
+        .origin()
+        .ascii_serialization()
+        .into();
+    // Phase timing is opt-in so the per-page Instant reads stay out of the
+    // headline timed region (final-plan §4 S4).
+    let phases = phase_timing_enabled().then(|| Arc::new(PhaseAccum::default()));
 
     // Engine construction happens here, INSIDE the timed region (review A-2).
     let http = HttpKind::builder()
@@ -53,10 +109,27 @@ pub async fn run(
         .request_timeout(Duration::from_secs(15))
         .max_redirects(7)
         .build()?;
-    let kind = HtmlKind::from_http(http); // real DOM parse; parsed once, shared with handler
+    // Real DOM parse; parsed once, shared with handler.
+    let kind = match mode {
+        ProcessingMode::EagerDom => HtmlKind::from_http(http),
+        // TODO(track-a): once Track A's `HtmlProcessingMode` merges, replace
+        // this bail with the explicit opt-in (and, after the conformance
+        // gate passes across 5 trials, apply the same one-liner to the
+        // headline `Engine::Millipede` arm, disclosed in
+        // docs/benchmarks-vs-crawlers.md):
+        //
+        //     HtmlKind::from_http(http)
+        //         .with_processing_mode(HtmlProcessingMode::Adaptive)
+        ProcessingMode::Adaptive => anyhow::bail!(
+            "millipede-adaptive requires HtmlProcessingMode::Adaptive, which lands with \
+Track A; until then only the EagerDom engine is runnable"
+        ),
+    };
 
     let handler_accum = Arc::clone(&accum);
     let handler_truncated = Arc::clone(&truncated);
+    let handler_phases = phases.clone();
+    let handler_origin = Arc::clone(&origin);
     let crawler = Crawler::builder(kind)
         .min_concurrency(concurrency)
         .max_concurrency(concurrency)
@@ -72,21 +145,46 @@ pub async fn run(
         .request_handler(move |ctx: HtmlContext| {
             let accum = Arc::clone(&handler_accum);
             let truncated = Arc::clone(&handler_truncated);
+            let phases = handler_phases.clone();
+            let origin = Arc::clone(&handler_origin);
             async move {
+                let handler_start = phases.as_deref().map(|_| Instant::now());
                 // Raw rows: count + byte-sum + checksum from ctx.response (no
                 // extra parse; the DOM was already built by HtmlKind).
                 // Extraction rows: the shared selector fn REUSES that DOM.
+                // Conformance rows: fold this request's server-relative
+                // unique key + derived RequestId into the frontier digest.
+                let record_start = phases.as_deref().map(|_| Instant::now());
                 accum.record_body(&work, &ctx.response.body, |digest| {
-                    if let PageWork::Extract(extract) = work {
-                        ctx.html.with_html(|html| extract(html, digest));
+                    let extract_start = phases.as_deref().map(|_| Instant::now());
+                    match work {
+                        PageWork::Extract(extract) => {
+                            ctx.html.with_html(|html| extract(html, digest));
+                        }
+                        PageWork::FrontierConformance => {
+                            digest.record(
+                                frontier_record(&ctx.request.unique_key, &origin).as_bytes(),
+                            );
+                        }
+                        PageWork::Accounting => {}
+                    }
+                    if let (Some(p), Some(t)) = (phases.as_deref(), extract_start) {
+                        PhaseAccum::add(&p.extract_ns, t);
                     }
                 });
+                if let (Some(p), Some(t)) = (phases.as_deref(), record_start) {
+                    PhaseAccum::add(&p.record_ns, t);
+                }
+                let enqueue_start = phases.as_deref().map(|_| Instant::now());
                 let result = ctx
                     .enqueue
                     .options()
                     .strategy(EnqueueStrategy::SameHostname)
                     .send()
                     .await?;
+                if let (Some(p), Some(t)) = (phases.as_deref(), enqueue_start) {
+                    PhaseAccum::add(&p.enqueue_ns, t);
+                }
                 // Surface admission-cap truncation as a hard error instead of
                 // silently dropping URLs (module docs, deviation 2).
                 let dropped = result
@@ -96,6 +194,10 @@ pub async fn run(
                     .count() as u64;
                 if dropped > 0 {
                     truncated.fetch_add(dropped, Ordering::AcqRel);
+                }
+                if let (Some(p), Some(t)) = (phases.as_deref(), handler_start) {
+                    p.handler_calls.fetch_add(1, Ordering::AcqRel);
+                    PhaseAccum::add(&p.handler_ns, t);
                 }
                 Ok(())
             }
@@ -127,5 +229,7 @@ pub async fn run(
     // Read through the Arc: the crawler retains its handler closure (and thus
     // an Accum clone) after run(), so Arc::into_inner is never possible here.
     // run() returning with all requests finished means accumulation is done.
-    Ok(accum.snapshot(errors))
+    let mut outcome = accum.snapshot(errors);
+    outcome.phases = phases.as_deref().map(PhaseAccum::timings);
+    Ok(outcome)
 }

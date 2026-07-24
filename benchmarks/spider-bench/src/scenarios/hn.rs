@@ -172,7 +172,11 @@ fn pad_to(mut html: String, target: usize, what: &str) -> anyhow::Result<Bytes> 
     pad.extend(std::iter::repeat_n('p', fill));
     pad.push_str("-->");
     html.insert_str(insert_at, &pad);
-    anyhow::ensure!(html.len() == target, "{what}: padded to {} != {target}", html.len());
+    anyhow::ensure!(
+        html.len() == target,
+        "{what}: padded to {} != {target}",
+        html.len()
+    );
     Ok(Bytes::from(html))
 }
 

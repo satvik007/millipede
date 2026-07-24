@@ -31,12 +31,18 @@ From the repo root (aliases live in `.cargo/config.toml`):
 cargo bench-spider-check                                     # compile check
 cargo bench-spider orchestrate --iters 5 --concurrency 32    # full suite (release)
 cargo bench-spider orchestrate --scenario tree --quick       # 1 trial, validation only, not publishable
+cargo bench-spider orchestrate --engines millipede,baseline  # engine filter (composes with --scenario/--quick)
+cargo bench-spider orchestrate --scenario compressed-identity  # gzip-CPU control row
+cargo bench-spider orchestrate --scenario conformance        # HtmlProcessingMode parity gate
 cargo bench-spider report path/to/<ts>-samples.jsonl         # regenerate summary.md
+cargo bench-spider compare before-samples.jsonl after-samples.jsonl  # before/after medians + deltas
 ```
 
 `orchestrate` prepares the external runners before measurement: it builds
 `../gocolly-bench` with Go and installs the lockfile-pinned `../crawlee-bench`
-dependencies with `npm ci`. Go, Node.js, and npm must therefore be available.
+dependencies with `npm ci`. Go, Node.js, and npm must therefore be available —
+unless the `--engines` filter excludes `gocolly` and `crawlee`, in which case
+the external preparation is skipped entirely.
 
 Results land in `benchmarks/spider-bench/target/results/<timestamp>-{samples.jsonl,metadata.json,summary.md}`
 (override with `--out`). A row is publishable only from a release-profile run
@@ -47,7 +53,26 @@ suite fails loudly.
 Useful flags: `--concurrency` (default 32), `--runtime-workers` (default 4;
 sets Rust's Tokio workers and Go's `GOMAXPROCS`; Crawlee runs JavaScript on
 Node's single event-loop thread), `--depth` (depth-scalable scenarios),
-`--sensitivity` (reserved for the clearly-labelled off-headline rows).
+`--engines` (comma-separated engine filter), `--sensitivity` (reserved for
+the clearly-labelled off-headline rows).
+
+## Diagnostics
+
+- **On-demand scenarios** (never part of `--scenario all`):
+  `compressed-identity` serves the `compressed` corpus identity-encoded to
+  isolate gzip-decompression CPU (bottleneck B2); `conformance` is the
+  adversarial-HTML `HtmlProcessingMode` parity gate (millipede only —
+  ground truth is a simulated DOM-path crawl whose discovered-URL/request-ID
+  digest every trial must reproduce; see `src/scenarios/conformance.rs`).
+  Once Track A's `HtmlProcessingMode` lands, the `millipede-adaptive` engine
+  joins the conformance pair; requesting it earlier fails with a clear error.
+- **Phase timing**: `SPIDER_BENCH_PHASES=1 cargo bench-spider orchestrate ...`
+  adds a `phases` object (handler/accounting/extract/enqueue wall-time sums)
+  to each millipede sample and a residual-CPU decomposition section to the
+  summary. Off by default so headline runs stay uninstrumented.
+- **Before/after**: `cargo bench-spider compare <before>.jsonl <after>.jsonl`
+  prints per-(scenario, engine) median deltas for pages/s, wall, peak RSS,
+  and CPU. Only compare runs from the same machine and configuration.
 
 The `spider-upstream-defaults` cargo feature builds spider with its default
 feature bundle for separately-labelled sensitivity rows (Linux); it is never
