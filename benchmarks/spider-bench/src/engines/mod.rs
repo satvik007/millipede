@@ -57,10 +57,12 @@ pub fn phase_timing_enabled() -> bool {
 
 /// Cumulative wall-time spent inside instrumented handler sections, summed
 /// over all handler invocations (so with 4 workers the sums can exceed the
-/// trial wall clock). `residual` CPU — engine scheduling, HTTP transport,
-/// body buffering, and (in `EagerDom`) the pre-handler DOM parse — is what
-/// remains after subtracting `handler_ms` from the trial's `cpu_user+cpu_sys`
-/// (computed in the report; handler sections are CPU-bound on loopback).
+/// trial wall clock). These are WALL-TIME sums under concurrency, not CPU:
+/// sections overlap each other and include await/scheduling time, so they
+/// cannot be subtracted from the trial's `cpu_user+cpu_sys`. The report
+/// presents each phase as a share of total handler time; process CPU (which
+/// additionally covers engine scheduling, HTTP transport, body buffering,
+/// and — under `EagerDom` — the pre-handler DOM parse) is shown separately.
 //
 // TODO(track-a): once `HtmlProcessingMode` lands, add a DOM-materialization
 // counter/time (first `ctx.html` touch under `Adaptive`) so lazy-parse counts
@@ -71,7 +73,8 @@ pub struct PhaseTimings {
     pub handler_ms: f64,
     /// Count/byte-sum/checksum accounting (excludes `extract_ms`).
     pub accounting_ms: f64,
-    /// Extraction-row DOM work or conformance frontier recording.
+    /// Extraction-row DOM work (conformance frontier records are folded
+    /// after enqueue, outside every instrumented section).
     pub extract_ms: f64,
     /// `enqueue.options().send()` — link extraction + admission + queueing.
     pub enqueue_ms: f64,
@@ -112,9 +115,10 @@ pub struct Accum {
 impl Accum {
     /// Performs the shared per-page work on one decoded body.
     ///
-    /// `parse` lazily supplies a parsed DOM for extraction rows (or the
-    /// frontier record for the conformance gate); plain accounting rows never
-    /// invoke it (no re-parse anywhere on raw rows — review A-4).
+    /// `parse` lazily supplies a parsed DOM for extraction rows; plain
+    /// accounting rows never invoke it (no re-parse anywhere on raw rows —
+    /// review A-4). Conformance rows fold their frontier record via
+    /// [`Accum::fold_record`] after enqueue instead.
     pub fn record_body(&self, work: &PageWork, body: &[u8], parse: impl FnOnce(&mut Digest)) {
         self.count.fetch_add(1, Ordering::AcqRel);
         self.bytes.fetch_add(body.len() as u64, Ordering::AcqRel);
@@ -128,6 +132,18 @@ impl Accum {
                 .expect("digest mutex poisoned")
                 .merge(&local);
         }
+    }
+
+    /// Folds one pre-serialized record directly into the shared digest.
+    ///
+    /// The conformance driver uses this instead of `record_body`'s closure:
+    /// its frontier record is only complete after the enqueue result reports
+    /// the page's strategy-skip count.
+    pub fn fold_record(&self, record_bytes: &[u8]) {
+        self.digest
+            .lock()
+            .expect("digest mutex poisoned")
+            .record(record_bytes);
     }
 
     /// Reads the accumulator into an outcome.

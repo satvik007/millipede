@@ -62,14 +62,22 @@ the clearly-labelled off-headline rows).
   `compressed-identity` serves the `compressed` corpus identity-encoded to
   isolate gzip-decompression CPU (bottleneck B2); `conformance` is the
   adversarial-HTML `HtmlProcessingMode` parity gate (millipede only —
-  ground truth is a simulated DOM-path crawl whose discovered-URL/request-ID
-  digest every trial must reproduce; see `src/scenarios/conformance.rs`).
+  ground truth is a simulated DOM-path crawl whose digest — discovered URLs,
+  stored + derived request IDs, and per-page off-host rejection counts —
+  every trial must reproduce; see `src/scenarios/conformance.rs`). The
+  scenario must run the `millipede`/`millipede-adaptive` pair: an `--engines`
+  filter that would drop half the pair is rejected, except an explicit
+  single-mode request (`--engines millipede` or `--engines
+  millipede-adaptive`) for ad-hoc debugging.
   Once Track A's `HtmlProcessingMode` lands, the `millipede-adaptive` engine
   joins the conformance pair; requesting it earlier fails with a clear error.
 - **Phase timing**: `SPIDER_BENCH_PHASES=1 cargo bench-spider orchestrate ...`
-  adds a `phases` object (handler/accounting/extract/enqueue wall-time sums)
-  to each millipede sample and a residual-CPU decomposition section to the
-  summary. Off by default so headline runs stay uninstrumented.
+  adds a `phases` object (handler/accounting/extract/enqueue cumulative
+  wall-time sums) to each millipede sample and a handler phase-decomposition
+  section to the summary: per-phase shares of total handler wall-time, with
+  process CPU reported separately (the sums overlap under concurrency, so
+  they cannot be subtracted from CPU). Off by default so headline runs stay
+  uninstrumented.
 - **Before/after**: `cargo bench-spider compare <before>.jsonl <after>.jsonl`
   prints per-(scenario, engine) median deltas for pages/s, wall, peak RSS,
   and CPU. Only compare runs from the same machine and configuration.

@@ -30,7 +30,8 @@
 //! admission, and `Request::compute_unique_key` dedup. Whatever html5ever
 //! produces for an ambiguous construct is thereby *pinned*: sink pages are
 //! materialized for exactly the reachable URL set, and the expected frontier
-//! digest (unique keys + derived `RequestId`s) is computed from it. A
+//! digest (unique keys + derived `RequestId`s + per-page strategy-skip
+//! counts) is computed from it. A
 //! divergent mode either produces a different digest (engine-side gate) or
 //! hits an unknown/duplicate/off-host path (server-side gate) — both fail
 //! the trial loudly.
@@ -40,8 +41,12 @@
 //! key with the origin (`http://127.0.0.1:PORT`) stripped, plus
 //! `RequestId::from_unique_key` over that relative key. `RequestId` is a
 //! pure function of the unique key, so relative-key identity is exactly
-//! request-ID identity. Absolute same-host links cannot appear in the corpus
-//! for the same pre-rendering reason (documented limitation shared with
+//! request-ID identity; the record additionally validates the STORED
+//! request ID against that derivation and folds the per-page count of
+//! strategy-rejected candidates (see [`frontier_record`]), so ID-derivation
+//! and off-host-filtering divergence fail the digest too. Absolute same-host
+//! links cannot appear in the corpus for the same pre-rendering reason
+//! (documented limitation shared with
 //! [`crate::scenarios::tree::off_host_href`]).
 //!
 //! The corpus is fixed: `--depth` is rejected. Each reachable URL maps 1:1
@@ -58,17 +63,44 @@ use url::Url;
 
 use crate::scenario::{PageWork, ScenarioSpec, SiteSpec, expected_from_site};
 
-/// One frontier digest record: the server-relative unique key plus the
-/// `RequestId` derived from it. Both the orchestrator's simulation and the
-/// millipede engine driver call this, so the comparison is symmetric.
+/// One frontier digest record: the server-relative unique key, the
+/// `RequestId` derived from it, a stored-ID validity marker, and the page's
+/// strategy-skip count. Both the orchestrator's simulation and the millipede
+/// engine driver call this, so the comparison is symmetric.
 ///
 /// `origin` is the ASCII origin serialization (`http://127.0.0.1:PORT`, no
 /// trailing slash). A key that does not start with the origin is recorded
 /// verbatim, which can never match a simulated record — divergence surfaces
 /// as a digest mismatch instead of being silently dropped.
-pub fn frontier_record(unique_key: &str, origin: &str) -> String {
+///
+/// `stored_id` is the ID the engine actually stored for the request (the
+/// simulation passes the canonical derivation). The full unique key embeds
+/// the ephemeral port, so the stored ID itself cannot be compared across
+/// sides; instead the record folds `ok` when it equals
+/// `RequestId::from_unique_key` over the full key and the divergent ID
+/// verbatim otherwise — an ID-derivation divergence between modes therefore
+/// fails the digest, not just a URL-set divergence.
+///
+/// `strategy_skips` is the number of this page's candidates the enqueue
+/// strategy rejected (off-host hosts and non-http schemes). Those candidates
+/// never reach the frontier or the server, so without this count a mode that
+/// wrongly extracts or wrongly drops off-host candidates would still pass.
+pub fn frontier_record(
+    unique_key: &str,
+    stored_id: &RequestId,
+    strategy_skips: u64,
+    origin: &str,
+) -> String {
     let relative = unique_key.strip_prefix(origin).unwrap_or(unique_key);
-    format!("{relative}|{}", RequestId::from_unique_key(relative))
+    let id_part = if *stored_id == RequestId::from_unique_key(unique_key) {
+        "ok"
+    } else {
+        stored_id.as_str()
+    };
+    format!(
+        "{relative}|{}|{id_part}|strategy_skips={strategy_skips}",
+        RequestId::from_unique_key(relative)
+    )
 }
 
 /// Placeholder simulation origin. The relative frontier records are
@@ -230,9 +262,10 @@ fn corpus(nonce: &str) -> BTreeMap<String, Bytes> {
     // - `&amp;` in a query -> `&`
     // - `s/e&#50;` -> `s/e2`
     // - `s&#47;e4` -> `s/e4` (encoded path separator)
-    // - `a&#58;b/c` -> `a:b/c`, whose first path segment contains a colon ->
-    //   InvalidUrl skip (must never be fetched; the UNdecoded string would
-    //   have resolved to a perfectly fetchable path)
+    // - `a&#58;b/c` -> `a:b/c`, which parses as an ABSOLUTE URL with scheme
+    //   `a` -> strategy skip for its non-http scheme (must never be fetched;
+    //   the UNdecoded string would have resolved to a perfectly fetchable
+    //   path, and it counts toward this page's `strategy_skips`)
     // - `s/e3?x=1&ampy=2`: legacy no-semicolon `&amp` followed by an
     //   alphanumeric is NOT decoded in attribute context (must stay verbatim)
     page(
@@ -319,6 +352,10 @@ struct Simulation {
     /// behavior against the exact URL set the digest covers.
     #[cfg_attr(not(test), allow(dead_code))]
     frontier: Vec<Url>,
+    /// Per-page strategy-rejected candidate counts (page path -> count),
+    /// exposed so tests can pin which pages carry off-host/non-http traps.
+    #[cfg_attr(not(test), allow(dead_code))]
+    strategy_skips: BTreeMap<String, u64>,
     frontier_len: u64,
     digest_value: u64,
 }
@@ -339,6 +376,10 @@ fn simulate(mut pages: BTreeMap<String, Bytes>, root_path: &str) -> anyhow::Resu
     // irrelevant: the digest is commutative and the gates are set-based).
     let mut visited: BTreeMap<String, Url> = BTreeMap::new();
     visited.insert(root_key.clone(), root_url.clone());
+    // unique key -> count of this page's candidates the strategy rejected
+    // (mirrors the `StrategyExcluded` entries in the engine's enqueue
+    // result; folded into each page's frontier record).
+    let mut strategy_skips: BTreeMap<String, u64> = BTreeMap::new();
     let mut queue = VecDeque::from([root_url]);
 
     while let Some(page_url) = queue.pop_front() {
@@ -361,6 +402,7 @@ fn simulate(mut pages: BTreeMap<String, Bytes>, root_path: &str) -> anyhow::Resu
             .and_then(|href| page_url.join(href).ok())
             .unwrap_or_else(|| page_url.clone());
 
+        let page_key = Request::compute_unique_key(&page_url, &Method::GET, None);
         for href in html
             .select(&a_selector)
             .filter_map(|element| element.value().attr("href"))
@@ -370,7 +412,10 @@ fn simulate(mut pages: BTreeMap<String, Bytes>, root_path: &str) -> anyhow::Resu
                 continue; // InvalidUrl skip
             };
             if !same_hostname_allows(&page_url, &candidate) {
-                continue; // strategy skip (off-host / non-http)
+                // Strategy skip (off-host / non-http); the engine reports one
+                // `StrategyExcluded` entry per occurrence, so count them all.
+                *strategy_skips.entry(page_key.clone()).or_default() += 1;
+                continue;
             }
             let key = Request::compute_unique_key(&candidate, &Method::GET, None);
             if let std::collections::btree_map::Entry::Vacant(entry) = visited.entry(key) {
@@ -411,10 +456,21 @@ the server's exact-hit gates require a 1:1 mapping"
 
     let mut digest = crate::scenario::Digest::default();
     for key in visited.keys() {
-        digest.record(frontier_record(key, &origin).as_bytes());
+        let skips = strategy_skips.get(key).copied().unwrap_or(0);
+        // The canonical derivation stands in for the stored ID (the engine
+        // side passes the request's actual stored ID; see frontier_record).
+        let stored_id = RequestId::from_unique_key(key);
+        digest.record(frontier_record(key, &stored_id, skips, &origin).as_bytes());
     }
     Ok(Simulation {
         frontier_len: visited.len() as u64,
+        strategy_skips: strategy_skips
+            .iter()
+            .map(|(key, count)| {
+                let url = &visited[key];
+                (url.path().to_owned(), *count)
+            })
+            .collect(),
         frontier: visited.into_values().collect(),
         pages,
         digest_value: digest.value(),
@@ -625,12 +681,53 @@ mod tests {
 
     #[test]
     fn frontier_record_strips_only_the_origin() {
-        let rec = frontier_record("http://127.0.0.1:9/x/y?q=1", "http://127.0.0.1:9");
+        let key = "http://127.0.0.1:9/x/y?q=1";
+        let stored = RequestId::from_unique_key(key);
+        let rec = frontier_record(key, &stored, 0, "http://127.0.0.1:9");
         assert!(rec.starts_with("/x/y?q=1|"));
-        let (rel, id) = rec.split_once('|').unwrap();
-        assert_eq!(id, RequestId::from_unique_key(rel).as_str());
+        let mut parts = rec.split('|');
+        let rel = parts.next().unwrap();
+        assert_eq!(
+            parts.next().unwrap(),
+            RequestId::from_unique_key(rel).as_str()
+        );
+        assert_eq!(parts.next(), Some("ok"));
+        assert_eq!(parts.next(), Some("strategy_skips=0"));
         // Foreign keys are recorded verbatim (guaranteed mismatch).
-        let foreign = frontier_record("http://evil/x", "http://127.0.0.1:9");
+        let foreign = frontier_record("http://evil/x", &stored, 0, "http://127.0.0.1:9");
         assert!(foreign.starts_with("http://evil/x|"));
+    }
+
+    #[test]
+    fn frontier_record_surfaces_stored_id_and_skip_divergence() {
+        let key = "http://127.0.0.1:9/x";
+        let stored = RequestId::from_unique_key(key);
+        let baseline = frontier_record(key, &stored, 0, "http://127.0.0.1:9");
+        // A stored ID that is not the canonical derivation over the full key
+        // is folded verbatim, so the record (and thus the digest) diverges.
+        let wrong = RequestId::from_unique_key("something else");
+        let diverged = frontier_record(key, &wrong, 0, "http://127.0.0.1:9");
+        assert_ne!(baseline, diverged);
+        assert!(diverged.contains(wrong.as_str()));
+        // A different strategy-skip count diverges too.
+        assert_ne!(
+            baseline,
+            frontier_record(key, &stored, 1, "http://127.0.0.1:9")
+        );
+    }
+
+    #[test]
+    fn strategy_skip_counts_are_pinned_per_page() {
+        let sim =
+            simulate(corpus(NONCE), &format!("/{NONCE}/c/0")).expect("simulation must succeed");
+        // Exactly three pages carry strategy-rejected candidates: the root
+        // (absolute localhost trap), traversal (protocol-relative off-host),
+        // and entities (decoded scheme-`a` URL, rejected for non-http).
+        let expected = BTreeMap::from([
+            (format!("/{NONCE}/c/0"), 1),
+            (format!("/{NONCE}/c/k/traversal"), 1),
+            (format!("/{NONCE}/c/k/entities"), 1),
+        ]);
+        assert_eq!(sim.strategy_skips, expected);
     }
 }

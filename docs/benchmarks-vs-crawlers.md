@@ -92,16 +92,23 @@ the gaps above before optimizing:
   legacy no-semicolon forms, fragments, relative traversals, SVG/MathML/
   `foreignObject`, an XHTML-content-type page, and a non-UTF-8 page). Ground
   truth is a simulated DOM-path crawl; each trial must reproduce the exact
-  discovered-URL set and derived request IDs (commutative digest) plus the
-  server hit-set/off-host gates. This is the parity gate that any change to
+  discovered-URL set, the request-ID derivation (stored IDs validated against
+  the canonical derivation), and per-page off-host rejection counts
+  (commutative digest) plus the server hit-set/off-host gates. The scenario
+  runs the `millipede`/`millipede-adaptive` pair; an `--engines` filter that
+  would silently drop half the pair is rejected (explicit single-mode runs
+  remain possible via exactly `--engines millipede` or
+  `--engines millipede-adaptive`). This is the parity gate that any change to
   millipede's link-extraction path (in particular `Adaptive` vs `EagerDom`)
   must pass identically across 5 trials per mode before defaults change. It
   is a correctness gate, not a throughput row.
 - **Phase timing** — setting `SPIDER_BENCH_PHASES=1` adds a per-trial
   `phases` object to millipede samples (handler/accounting/extract/enqueue
-  wall-time sums) and a residual-CPU decomposition section to the summary,
-  separating handler-attributable CPU from engine + HTTP + body buffering +
-  pre-handler DOM parse. Off by default; headline runs are uninstrumented.
+  cumulative wall-time sums) and a handler phase-decomposition section to
+  the summary: per-phase shares of total handler wall-time, with process CPU
+  reported separately. The sums overlap under concurrency and include await
+  time, so they are not CPU and are never subtracted from it. Off by
+  default; headline runs are uninstrumented.
 - **`--engines`** — `cargo bench-spider orchestrate --engines
   millipede,baseline` restricts a run to the named engines (external runners
   are only built when needed); `cargo bench-spider compare before.jsonl

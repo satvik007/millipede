@@ -57,11 +57,13 @@ pub enum PageWork {
     Extract(fn(&scraper::Html, &mut Digest)),
     /// Conformance gate (`conformance` scenario): accounting plus a
     /// commutative digest over each handled request's server-relative unique
-    /// key and derived `RequestId` (see
+    /// key, derived `RequestId`, stored-ID validity, and per-page
+    /// strategy-skip count (see
     /// [`crate::scenarios::conformance::frontier_record`]). The orchestrator
     /// precomputes the same digest by simulating the DOM-path crawl, so a
-    /// trial fails loudly on ANY discovered-URL-set or request-ID divergence
-    /// — the cross-mode (`EagerDom` vs `Adaptive`) parity gate.
+    /// trial fails loudly on ANY discovered-URL-set, request-ID, or
+    /// off-host-filtering divergence — the cross-mode (`EagerDom` vs
+    /// `Adaptive`) parity gate.
     FrontierConformance,
 }
 

@@ -308,8 +308,9 @@ annotated, not directly comparable (PLAN.md §8 gate 7)."
             out,
             "NOTE conformance: mode-parity/correctness gate over an adversarial-HTML \
 corpus (millipede only; cross-language engines discover different link sets there \
-by design). Digest validation covers the discovered URL set and derived request \
-IDs; the server gates cover hit-sets and off-host counts. Not a throughput row."
+by design). Digest validation covers the discovered URL set, stored + derived \
+request IDs, and per-page off-host/strategy rejection counts; the server gates \
+cover hit-sets and off-host fetches. Not a throughput row."
         )?;
     }
     // Spider-N/A scenarios: rows that exist without a spider entry.
@@ -358,16 +359,17 @@ architectural cost of its subscription model, disclosed per PLAN.md §7."
     })
 }
 
-/// Writes the phase-level residual-CPU decomposition (final-plan §4 S4) for
-/// rows whose samples carry the opt-in `phases` object (see
-/// `engines::PHASE_TIMING_ENV`). Phase columns are cumulative wall-time
-/// inside instrumented handler sections summed over all invocations (they
-/// can exceed the trial wall clock under concurrency); `residual` is the
-/// trial's `cpu_user+cpu_sys` minus `handler`, i.e. engine scheduling + HTTP
-/// transport + body buffering + (EagerDom) pre-handler DOM parse. Handler
-/// sections are CPU-bound on loopback, so the subtraction is a usable
-/// approximation for attributing the remaining CPU before treating any
-/// advisory ratio as a blocker.
+/// Writes the handler phase decomposition (final-plan §4 S4) for rows whose
+/// samples carry the opt-in `phases` object (see `engines::PHASE_TIMING_ENV`).
+///
+/// Phase columns are CUMULATIVE WALL-TIME inside instrumented handler
+/// sections, summed over all handler invocations. Under concurrency these
+/// sums overlap each other, include await/scheduling time, and can exceed
+/// both the trial wall clock and the process CPU time — so no arithmetic
+/// against the trial's `cpu_user+cpu_sys` is sound. What IS sound: each
+/// phase's share of total handler time (all columns share the same
+/// instrumentation), reported here alongside — not subtracted from — the
+/// separate process-CPU number.
 fn write_phase_decomposition(
     out: &mut String,
     groups: &BTreeMap<(String, u64, u8, String), Vec<&Value>>,
@@ -390,26 +392,27 @@ fn write_phase_decomposition(
             v.sort_by(f64::total_cmp);
             median(&v)
         };
-        let mut residuals: Vec<f64> = instrumented
-            .iter()
-            .map(|s| {
-                let cpu = f(s, "cpu_user_ms") + f(s, "cpu_sys_ms");
-                let handler = s
-                    .get("phases")
-                    .and_then(|p| p.get("handler_ms"))
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0);
-                (cpu - handler).max(0.0)
-            })
-            .collect();
-        residuals.sort_by(f64::total_cmp);
+        let handler = phase_median("handler_ms");
+        let accounting = phase_median("accounting_ms");
+        let extract = phase_median("extract_ms");
+        let enqueue = phase_median("enqueue_ms");
+        // Handler time outside the instrumented subsections (all four columns
+        // are wall-time under the same instrumentation, so this difference —
+        // unlike anything involving process CPU — is meaningful).
+        let other = (handler - accounting - extract - enqueue).max(0.0);
+        let share = |phase: f64| -> String {
+            if handler > 0.0 {
+                format!("{phase:.0} ({:.0}%)", 100.0 * phase / handler)
+            } else {
+                format!("{phase:.0}")
+            }
+        };
         lines.push(format!(
-            "| {scenario} | {concurrency} | {engine} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {} |",
-            phase_median("handler_ms"),
-            phase_median("accounting_ms"),
-            phase_median("extract_ms"),
-            phase_median("enqueue_ms"),
-            median(&residuals),
+            "| {scenario} | {concurrency} | {engine} | {handler:.0} | {} | {} | {} | {} | {:.0} | {} |",
+            share(accounting),
+            share(extract),
+            share(enqueue),
+            share(other),
             {
                 let mut v: Vec<f64> = instrumented
                     .iter()
@@ -424,20 +427,27 @@ fn write_phase_decomposition(
     if lines.is_empty() {
         return Ok(());
     }
-    writeln!(out, "## Phase decomposition (opt-in instrumentation)\n")?;
     writeln!(
         out,
-        "Cumulative handler-section wall-time medians (ms; sums over all handler \
-invocations, so they can exceed trial wall time under concurrency). \
-`residual = cpu(u+s) - handler`: engine + HTTP + body buffering + (EagerDom) \
-pre-handler DOM parse."
+        "## Handler phase decomposition (opt-in instrumentation)\n"
+    )?;
+    writeln!(
+        out,
+        "Phase columns are cumulative handler-section WALL-TIME medians (ms; \
+summed over all handler invocations, so they can exceed trial wall time under \
+concurrency and include await/scheduling time), with each subsection's share \
+of total handler time in parentheses. They are not CPU measurements and \
+cannot be subtracted from `process cpu`; the process-CPU column (user+sys, \
+whole trial: handler work plus engine scheduling, HTTP transport, body \
+buffering, and — under EagerDom — the pre-handler DOM parse) is shown \
+separately for context."
     )?;
     // TODO(track-a): add a DOM-materialization column once `Adaptive` exposes
     // lazy-parse counts (until then it folds into `extract`).
     writeln!(out)?;
     writeln!(
         out,
-        "| scenario | C | engine | handler | accounting | extract | enqueue | residual | cpu (u+s) | trials |"
+        "| scenario | C | engine | handler wall | accounting | extract | enqueue | other handler | process cpu (u+s) | trials |"
     )?;
     writeln!(out, "|---|---|---|---|---|---|---|---|---|---|")?;
     for line in lines {

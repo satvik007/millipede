@@ -351,6 +351,39 @@ fn filtered_engines(name: &str, filter: Option<&[Engine]>) -> Vec<Engine> {
     engines
 }
 
+/// Rejects `--engines` filters that would silently degrade the conformance
+/// parity gate to a single mode. The gate only means something when BOTH
+/// `millipede` and `millipede-adaptive` run against the same digest; the one
+/// sanctioned exception is an EXPLICIT single-mode request (exactly
+/// `--engines millipede` or `--engines millipede-adaptive`) for ad-hoc
+/// debugging — anything else that drops half the pair is an error, not a
+/// quietly weaker gate.
+fn ensure_conformance_pair(name: &str, filter: Option<&[Engine]>) -> anyhow::Result<()> {
+    if name != "conformance" {
+        return Ok(());
+    }
+    let Some(filter) = filter else {
+        return Ok(()); // unfiltered: the full pair runs
+    };
+    if let [only @ (Engine::Millipede | Engine::MillipedeAdaptive)] = filter {
+        eprintln!(
+            "[conformance] explicit single-mode run (--engines {}): digest still \
+validated, but this is NOT the cross-mode parity gate",
+            only.as_str()
+        );
+        return Ok(());
+    }
+    let engines = filtered_engines(name, Some(filter));
+    anyhow::ensure!(
+        engines.contains(&Engine::Millipede) && engines.contains(&Engine::MillipedeAdaptive),
+        "--engines filter would degrade the conformance parity gate to a single \
+millipede mode; run both `millipede` and `millipede-adaptive` (or omit the \
+filter), or request exactly one of them (`--engines millipede` / \
+`--engines millipede-adaptive`) for ad-hoc single-mode debugging"
+    );
+    Ok(())
+}
+
 fn cmd_orchestrate(args: OrchestrateArgs) -> anyhow::Result<()> {
     let names: Vec<&str> = if args.scenario == "all" {
         scenarios::ALL.to_vec()
@@ -379,6 +412,7 @@ fn cmd_orchestrate(args: OrchestrateArgs) -> anyhow::Result<()> {
             !filtered_engines(name, args.engines.as_deref()).is_empty(),
             "--engines filter leaves no engines for scenario `{name}`"
         );
+        ensure_conformance_pair(name, args.engines.as_deref())?;
     }
     // Only prepare the Go/Node runners when a filtered scenario needs them.
     let needs_external = names.iter().any(|name| {

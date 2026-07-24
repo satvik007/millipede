@@ -147,8 +147,8 @@ pub async fn run(
                 // Raw rows: count + byte-sum + checksum from ctx.response (no
                 // extra parse; the DOM was already built by HtmlKind).
                 // Extraction rows: the shared selector fn REUSES that DOM.
-                // Conformance rows: fold this request's server-relative
-                // unique key + derived RequestId into the frontier digest.
+                // Conformance rows: folded AFTER enqueue below — the frontier
+                // record includes the enqueue result's strategy-skip count.
                 let record_start = phases.as_deref().map(|_| Instant::now());
                 accum.record_body(&work, &ctx.response.body, |digest| {
                     let extract_start = phases.as_deref().map(|_| Instant::now());
@@ -156,12 +156,7 @@ pub async fn run(
                         PageWork::Extract(extract) => {
                             ctx.html.with_html(|html| extract(html, digest));
                         }
-                        PageWork::FrontierConformance => {
-                            digest.record(
-                                frontier_record(&ctx.request.unique_key, &origin).as_bytes(),
-                            );
-                        }
-                        PageWork::Accounting => {}
+                        PageWork::FrontierConformance | PageWork::Accounting => {}
                     }
                     if let (Some(p), Some(t)) = (phases.as_deref(), extract_start) {
                         PhaseAccum::add(&p.extract_ns, t);
@@ -179,6 +174,28 @@ pub async fn run(
                     .await?;
                 if let (Some(p), Some(t)) = (phases.as_deref(), enqueue_start) {
                     PhaseAccum::add(&p.enqueue_ns, t);
+                }
+                if matches!(work, PageWork::FrontierConformance) {
+                    // Fold this request's server-relative unique key, its
+                    // STORED RequestId (validated against the canonical
+                    // derivation), and the strategy-skip count from the
+                    // enqueue result into the frontier digest, so off-host
+                    // filtering and ID-derivation divergence between modes
+                    // fail the trial (uninstrumented: runs after `enqueue`).
+                    let strategy_skips = result
+                        .skipped
+                        .iter()
+                        .filter(|s| matches!(s.reason, SkipReason::StrategyExcluded))
+                        .count() as u64;
+                    accum.fold_record(
+                        frontier_record(
+                            &ctx.request.unique_key,
+                            &ctx.request.id,
+                            strategy_skips,
+                            &origin,
+                        )
+                        .as_bytes(),
+                    );
                 }
                 // Surface admission-cap truncation as a hard error instead of
                 // silently dropping URLs (module docs, deviation 2).
