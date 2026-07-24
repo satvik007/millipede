@@ -72,12 +72,13 @@ the suite.
 The millipede rows above run with sessions disabled
 (`HttpKind::builder().disable_sessions()`), matching spider, Colly, and
 Crawlee, none of which do equivalent session-pool work in this suite. The
-rows run today's default HTML pipeline (`EagerDom`: eager full-DOM parse per
-page). When the opt-in `HtmlProcessingMode::Adaptive` pipeline (lazy DOM +
-adaptive streaming link extraction) ships and the conformance gate below
-passes, the headline millipede rows will opt into `Adaptive` explicitly and
-this disclosure will name the mode next to the sessions-off note; until then
-every published number is `EagerDom`.
+headline millipede rows opt into `HtmlProcessingMode::Adaptive` (lazy DOM +
+adaptive streaming link extraction, ADR-0009) explicitly — the library
+default remains `EagerDom` — after the dual-mode conformance gate below
+passed 5/5 trials with identical frontier digests (URL sets, stored
+request IDs, off-host/strategy-skip counts) across both modes. Conformance
+trials themselves always pair `EagerDom` against `millipede-adaptive`, so
+the gate never degenerates into comparing `Adaptive` with itself.
 
 The harness also provides diagnostic (non-headline) tooling used to attribute
 the gaps above before optimizing:

@@ -175,13 +175,20 @@ pub async fn run(
 ) -> anyhow::Result<EngineOutcome> {
     match engine {
         Engine::Millipede => {
-            millipede::run(
-                spec,
-                concurrency,
-                root_url,
-                millipede::ProcessingMode::EagerDom,
-            )
-            .await
+            // Headline rows run Adaptive (ADR-0009 opt-in): the dual-mode
+            // conformance gate passed 5/5 trials with identical frontier
+            // digests, per the final plan's flip criterion. Disclosed in
+            // docs/benchmarks-vs-crawlers.md; the library default remains
+            // EagerDom. Conformance trials keep this arm on EagerDom so the
+            // gate always compares EagerDom against `millipede-adaptive`
+            // rather than Adaptive against itself.
+            let mode = match spec.work {
+                crate::scenario::PageWork::FrontierConformance => {
+                    millipede::ProcessingMode::EagerDom
+                }
+                _ => millipede::ProcessingMode::Adaptive,
+            };
+            millipede::run(spec, concurrency, root_url, mode).await
         }
         Engine::MillipedeAdaptive => {
             millipede::run(
