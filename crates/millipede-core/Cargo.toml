@@ -47,3 +47,7 @@ tokio = { workspace = true, features = ["test-util"] }
 [[bench]]
 name = "engine_overhead"
 harness = false
+
+[[bench]]
+name = "enqueue_pipeline"
+harness = false

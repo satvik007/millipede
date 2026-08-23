@@ -36,3 +36,7 @@ wiremock = { workspace = true }
 serde_json = { workspace = true }
 console-subscriber = { workspace = true }
 millipede-storage-memory = { path = "../millipede-storage-memory" }
+
+[[bench]]
+name = "client_overhead"
+harness = false

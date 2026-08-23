@@ -126,7 +126,9 @@ pub async fn run(
     }
     let count = accum.count.load(std::sync::atomic::Ordering::Acquire);
     if count != expected {
-        errors.push(format!("spider drained {count} pages != expected {expected}"));
+        errors.push(format!(
+            "spider drained {count} pages != expected {expected}"
+        ));
     }
     // The drain task has joined, so the snapshot is final.
     Ok(accum.snapshot(errors))

@@ -16,6 +16,27 @@ impl core::marker::Unpin for millipede_html::HtmlError
 impl core::marker::UnsafeUnpin for millipede_html::HtmlError
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_html::HtmlError
 impl core::panic::unwind_safe::UnwindSafe for millipede_html::HtmlError
+#[non_exhaustive] pub enum millipede_html::prelude::HtmlProcessingMode
+pub millipede_html::prelude::HtmlProcessingMode::Adaptive
+pub millipede_html::prelude::HtmlProcessingMode::EagerDom
+impl core::clone::Clone for millipede_html::HtmlProcessingMode
+pub fn millipede_html::HtmlProcessingMode::clone(&self) -> millipede_html::HtmlProcessingMode
+impl core::cmp::Eq for millipede_html::HtmlProcessingMode
+impl core::cmp::PartialEq for millipede_html::HtmlProcessingMode
+pub fn millipede_html::HtmlProcessingMode::eq(&self, &millipede_html::HtmlProcessingMode) -> bool
+impl core::default::Default for millipede_html::HtmlProcessingMode
+pub fn millipede_html::HtmlProcessingMode::default() -> millipede_html::HtmlProcessingMode
+impl core::fmt::Debug for millipede_html::HtmlProcessingMode
+pub fn millipede_html::HtmlProcessingMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_html::HtmlProcessingMode
+impl core::marker::StructuralPartialEq for millipede_html::HtmlProcessingMode
+impl core::marker::Freeze for millipede_html::HtmlProcessingMode
+impl core::marker::Send for millipede_html::HtmlProcessingMode
+impl core::marker::Sync for millipede_html::HtmlProcessingMode
+impl core::marker::Unpin for millipede_html::HtmlProcessingMode
+impl core::marker::UnsafeUnpin for millipede_html::HtmlProcessingMode
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_html::HtmlProcessingMode
+impl core::panic::unwind_safe::UnwindSafe for millipede_html::HtmlProcessingMode
 #[non_exhaustive] pub struct millipede_html::prelude::HtmlContext
 pub millipede_html::prelude::HtmlContext::crawler: millipede_core::crawler::CrawlerHandle
 pub millipede_html::prelude::HtmlContext::enqueue: millipede_core::enqueue::EnqueueLinker
@@ -43,6 +64,7 @@ impl millipede_html::HtmlKind
 pub fn millipede_html::HtmlKind::builder() -> millipede_html::HtmlKindBuilder
 pub fn millipede_html::HtmlKind::from_http(millipede_http::kind::HttpKind) -> Self
 pub fn millipede_html::HtmlKind::new() -> core::result::Result<Self, millipede_core::http_client::HttpClientError>
+pub fn millipede_html::HtmlKind::with_processing_mode(self, millipede_html::HtmlProcessingMode) -> Self
 impl millipede_core::crawler::CrawlerKind for millipede_html::HtmlKind
 pub type millipede_html::HtmlKind::Context = millipede_html::HtmlContext
 pub fn millipede_html::HtmlKind::after_success<'a>(&'a self, &'a mut Self::Context) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
@@ -71,6 +93,7 @@ pub fn millipede_html::HtmlKindBuilder::http_client(self, alloc::sync::Arc<dyn m
 pub fn millipede_html::HtmlKindBuilder::max_redirects(self, u32) -> Self
 pub fn millipede_html::HtmlKindBuilder::post_navigation_hook<F>(self, F) -> Self where F: for<'a> core::ops::function::Fn(millipede_http::nav::HttpPostHookCtx<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>> + core::marker::Send + core::marker::Sync + 'static
 pub fn millipede_html::HtmlKindBuilder::pre_navigation_hook<F>(self, F) -> Self where F: for<'a> core::ops::function::Fn(millipede_http::nav::HttpPreHookCtx<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>> + core::marker::Send + core::marker::Sync + 'static
+pub fn millipede_html::HtmlKindBuilder::processing_mode(self, millipede_html::HtmlProcessingMode) -> Self
 pub fn millipede_html::HtmlKindBuilder::proxy(self, millipede_core::proxy::ProxyConfiguration) -> Self
 pub fn millipede_html::HtmlKindBuilder::proxy_buckets(self, millipede_core::proxy::ProxyBuckets) -> Self
 pub fn millipede_html::HtmlKindBuilder::proxy_strategy<S: millipede_core::proxy::ProxyStrategy>(self, S) -> Self
@@ -135,6 +158,27 @@ impl core::marker::Unpin for millipede_html::HtmlError
 impl core::marker::UnsafeUnpin for millipede_html::HtmlError
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_html::HtmlError
 impl core::panic::unwind_safe::UnwindSafe for millipede_html::HtmlError
+#[non_exhaustive] pub enum millipede_html::HtmlProcessingMode
+pub millipede_html::HtmlProcessingMode::Adaptive
+pub millipede_html::HtmlProcessingMode::EagerDom
+impl core::clone::Clone for millipede_html::HtmlProcessingMode
+pub fn millipede_html::HtmlProcessingMode::clone(&self) -> millipede_html::HtmlProcessingMode
+impl core::cmp::Eq for millipede_html::HtmlProcessingMode
+impl core::cmp::PartialEq for millipede_html::HtmlProcessingMode
+pub fn millipede_html::HtmlProcessingMode::eq(&self, &millipede_html::HtmlProcessingMode) -> bool
+impl core::default::Default for millipede_html::HtmlProcessingMode
+pub fn millipede_html::HtmlProcessingMode::default() -> millipede_html::HtmlProcessingMode
+impl core::fmt::Debug for millipede_html::HtmlProcessingMode
+pub fn millipede_html::HtmlProcessingMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_html::HtmlProcessingMode
+impl core::marker::StructuralPartialEq for millipede_html::HtmlProcessingMode
+impl core::marker::Freeze for millipede_html::HtmlProcessingMode
+impl core::marker::Send for millipede_html::HtmlProcessingMode
+impl core::marker::Sync for millipede_html::HtmlProcessingMode
+impl core::marker::Unpin for millipede_html::HtmlProcessingMode
+impl core::marker::UnsafeUnpin for millipede_html::HtmlProcessingMode
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_html::HtmlProcessingMode
+impl core::panic::unwind_safe::UnwindSafe for millipede_html::HtmlProcessingMode
 #[non_exhaustive] pub struct millipede_html::HtmlContext
 pub millipede_html::HtmlContext::crawler: millipede_core::crawler::CrawlerHandle
 pub millipede_html::HtmlContext::enqueue: millipede_core::enqueue::EnqueueLinker
@@ -162,6 +206,7 @@ impl millipede_html::HtmlKind
 pub fn millipede_html::HtmlKind::builder() -> millipede_html::HtmlKindBuilder
 pub fn millipede_html::HtmlKind::from_http(millipede_http::kind::HttpKind) -> Self
 pub fn millipede_html::HtmlKind::new() -> core::result::Result<Self, millipede_core::http_client::HttpClientError>
+pub fn millipede_html::HtmlKind::with_processing_mode(self, millipede_html::HtmlProcessingMode) -> Self
 impl millipede_core::crawler::CrawlerKind for millipede_html::HtmlKind
 pub type millipede_html::HtmlKind::Context = millipede_html::HtmlContext
 pub fn millipede_html::HtmlKind::after_success<'a>(&'a self, &'a mut Self::Context) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
@@ -190,6 +235,7 @@ pub fn millipede_html::HtmlKindBuilder::http_client(self, alloc::sync::Arc<dyn m
 pub fn millipede_html::HtmlKindBuilder::max_redirects(self, u32) -> Self
 pub fn millipede_html::HtmlKindBuilder::post_navigation_hook<F>(self, F) -> Self where F: for<'a> core::ops::function::Fn(millipede_http::nav::HttpPostHookCtx<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>> + core::marker::Send + core::marker::Sync + 'static
 pub fn millipede_html::HtmlKindBuilder::pre_navigation_hook<F>(self, F) -> Self where F: for<'a> core::ops::function::Fn(millipede_http::nav::HttpPreHookCtx<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>> + core::marker::Send + core::marker::Sync + 'static
+pub fn millipede_html::HtmlKindBuilder::processing_mode(self, millipede_html::HtmlProcessingMode) -> Self
 pub fn millipede_html::HtmlKindBuilder::proxy(self, millipede_core::proxy::ProxyConfiguration) -> Self
 pub fn millipede_html::HtmlKindBuilder::proxy_buckets(self, millipede_core::proxy::ProxyBuckets) -> Self
 pub fn millipede_html::HtmlKindBuilder::proxy_strategy<S: millipede_core::proxy::ProxyStrategy>(self, S) -> Self

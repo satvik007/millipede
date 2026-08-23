@@ -115,6 +115,9 @@ impl<K: CrawlerKind> Crawler<K> {
         Ok(())
     }
     /// Subscribes to terminal request snapshots.
+    ///
+    /// Subscribe before [`Self::run`] begins to guarantee receiving every terminal snapshot; the
+    /// broadcast channel does not replay snapshots completed before subscription.
     pub fn results(&self) -> ResultStream {
         self.shared.results_tx.subscribe()
     }
@@ -365,6 +368,9 @@ impl CrawlerHandle {
     }
 
     /// Subscribes to terminal request snapshots while the crawler exists.
+    ///
+    /// Subscribe before [`Crawler::run`] begins to guarantee receiving every terminal snapshot;
+    /// the broadcast channel does not replay snapshots completed before subscription.
     pub fn results(&self) -> Option<crate::events::ResultStream> {
         self.inner
             .upgrade()
@@ -536,7 +542,9 @@ pub trait CrawlerKind: Send + Sync + 'static {
     /// fields. Clones must observe the same underlying resources so mutations through a handler's
     /// clone remain visible to `after_success` and `cleanup`; plain-value contexts that diverge on
     /// clone violate this contract. `Clone` is required because the handler consumes an owned
-    /// context while `after_success` and `cleanup` still need it.
+    /// context while `after_success` and `cleanup` still need it. Implementations should release
+    /// request aliases by the time `cleanup` returns so the engine can recover the owned request
+    /// without cloning it; retaining an alias remains correct but incurs one request clone.
     type Context: Send + Clone + 'static;
 
     /// Runs once before the crawler fetches any request.

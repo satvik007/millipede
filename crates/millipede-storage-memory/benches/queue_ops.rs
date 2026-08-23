@@ -4,7 +4,7 @@
 use criterion::{BatchSize, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use millipede_core::{
     request::Request,
-    storage::{AddOptions, RequestQueue},
+    storage::{AddOptions, Lease, ReclaimOptions, RequestQueue},
 };
 use millipede_storage_memory::MemoryRequestQueue;
 
@@ -31,6 +31,27 @@ fn prefilled_queue() -> MemoryRequestQueue {
         tokio::runtime::Handle::current().block_on(prefill(&queue));
     });
     queue
+}
+
+fn pending_queue() -> MemoryRequestQueue {
+    let queue = MemoryRequestQueue::new("pending");
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async {
+            let _ = queue.add(request(0), AddOptions::default()).await.unwrap();
+        });
+    });
+    queue
+}
+
+fn leased_queue() -> (MemoryRequestQueue, Lease) {
+    let queue = MemoryRequestQueue::new("leased");
+    let lease = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async {
+            let _ = queue.add(request(0), AddOptions::default()).await.unwrap();
+            queue.fetch_next().await.unwrap().unwrap()
+        })
+    });
+    (queue, lease)
 }
 
 fn queue_ops(c: &mut Criterion) {
@@ -76,6 +97,52 @@ fn queue_ops(c: &mut Criterion) {
                     queue.mark_handled(lease).await.unwrap();
                 }
                 queue
+            },
+            BatchSize::SmallInput,
+        );
+    });
+
+    group.bench_function("reclaim_cycle", |b| {
+        b.to_async(&runtime).iter_batched(
+            pending_queue,
+            |queue| async move {
+                let mut options = ReclaimOptions::default();
+                options.increment_retry = false;
+                for _ in 0..REQUEST_COUNT {
+                    let lease = queue.fetch_next().await.unwrap().unwrap();
+                    queue.reclaim(lease, options.clone()).await.unwrap();
+                }
+                queue
+            },
+            BatchSize::SmallInput,
+        );
+    });
+
+    group.bench_function("abandon_cycle", |b| {
+        b.to_async(&runtime).iter_batched(
+            pending_queue,
+            |queue| async move {
+                for _ in 0..REQUEST_COUNT {
+                    let lease = queue.fetch_next().await.unwrap().unwrap();
+                    queue.abandon(lease).await.unwrap();
+                }
+                queue
+            },
+            BatchSize::SmallInput,
+        );
+    });
+
+    group.bench_function("renew_active_lease", |b| {
+        b.to_async(&runtime).iter_batched(
+            leased_queue,
+            |(queue, lease)| async move {
+                for _ in 0..REQUEST_COUNT {
+                    queue
+                        .renew(&lease.lease_id, std::time::Duration::from_secs(1))
+                        .await
+                        .unwrap();
+                }
+                (queue, lease)
             },
             BatchSize::SmallInput,
         );

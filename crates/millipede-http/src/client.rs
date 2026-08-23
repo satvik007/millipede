@@ -112,7 +112,8 @@ impl ReqwestClientOptions {
 /// ```
 pub struct ReqwestClient {
     options: ReqwestClientOptions,
-    clients: Mutex<HashMap<Option<Url>, Arc<reqwest::Client>>>,
+    no_proxy_client: Arc<reqwest::Client>,
+    proxy_clients: Mutex<HashMap<Url, Arc<reqwest::Client>>>,
 }
 
 impl ReqwestClient {
@@ -123,12 +124,11 @@ impl ReqwestClient {
 
     /// Creates a client with the supplied options.
     pub fn with_options(options: ReqwestClientOptions) -> Result<Self, HttpClientError> {
-        let client = Arc::new(Self::build_client(&options, None)?);
-        let mut clients = HashMap::new();
-        clients.insert(None, client);
+        let no_proxy_client = Arc::new(Self::build_client(&options, None)?);
         Ok(Self {
             options,
-            clients: Mutex::new(clients),
+            no_proxy_client,
+            proxy_clients: Mutex::new(HashMap::new()),
         })
     }
 
@@ -160,21 +160,23 @@ impl ReqwestClient {
     }
 
     fn client_for(&self, proxy: Option<&Url>) -> Result<Arc<reqwest::Client>, HttpClientError> {
-        let key = proxy.cloned();
+        let Some(proxy) = proxy else {
+            return Ok(Arc::clone(&self.no_proxy_client));
+        };
         let mut clients = self
-            .clients
+            .proxy_clients
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if let Some(client) = clients.get(&key) {
+        if let Some(client) = clients.get(proxy) {
             return Ok(Arc::clone(client));
         }
 
-        let client = Arc::new(Self::build_client(&self.options, proxy)?);
+        let client = Arc::new(Self::build_client(&self.options, Some(proxy))?);
         // This intentionally simple policy bounds proxy-specific client growth.
         if clients.len() >= self.options.max_cached_clients {
             clients.clear();
         }
-        clients.insert(key, Arc::clone(&client));
+        clients.insert(proxy.clone(), Arc::clone(&client));
         Ok(client)
     }
 
@@ -302,10 +304,10 @@ impl ReqwestClient {
 #[async_trait]
 impl HttpClient for ReqwestClient {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        let (response, chain) = self.execute_following_redirects(&request).await?;
+        let (mut response, chain) = self.execute_following_redirects(&request).await?;
         let url = response.url().clone();
         let status = response.status();
-        let headers = response.headers().clone();
+        let headers = std::mem::take(response.headers_mut());
         let body = response
             .bytes()
             .await
@@ -314,10 +316,10 @@ impl HttpClient for ReqwestClient {
     }
 
     async fn stream(&self, request: HttpRequest) -> Result<StreamingResponse, HttpClientError> {
-        let (response, _chain) = self.execute_following_redirects(&request).await?;
+        let (mut response, _chain) = self.execute_following_redirects(&request).await?;
         let url = response.url().clone();
         let status = response.status();
-        let headers = response.headers().clone();
+        let headers = std::mem::take(response.headers_mut());
         let body = response
             .bytes_stream()
             .map_err(|error| HttpClientError::io(anyhow::Error::new(error)));
@@ -328,10 +330,11 @@ impl HttpClient for ReqwestClient {
 impl fmt::Debug for ReqwestClient {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let cached_clients = self
-            .clients
+            .proxy_clients
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .len();
+            .len()
+            + 1;
         formatter
             .debug_struct("ReqwestClient")
             .field("options", &self.options)

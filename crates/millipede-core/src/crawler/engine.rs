@@ -396,13 +396,12 @@ impl<K: CrawlerKind> Engine<K> {
             } else {
                 kind.before_request(&mut prep).await
             };
+            let request_arc = Arc::new(prep.request);
             if let Err(error) = before_result {
                 let error = Arc::new(error);
-                let request_owned = prep.request;
-                let request_arc = Arc::new(request_owned.clone());
                 if let Err(cleanup_error) = kind
                     .cleanup(RequestOutcome::ExecuteFailed {
-                        request: request_arc,
+                        request: Arc::clone(&request_arc),
                         error: error.clone(),
                     })
                     .await
@@ -412,14 +411,12 @@ impl<K: CrawlerKind> Engine<K> {
                 return AttemptOutput {
                     result: Err(error),
                     duration: started.elapsed(),
-                    request: request_owned,
+                    request: Arc::unwrap_or_clone(request_arc),
                     observation: AttemptObservation::default(),
                 };
             }
-            let request_owned = prep.request;
-            let request_arc = Arc::new(request_owned.clone());
             let execute = kind.execute(RequestEnv {
-                request: request_arc.clone(),
+                request: Arc::clone(&request_arc),
                 crawler,
                 events: &events,
                 overrides: carried,
@@ -440,7 +437,7 @@ impl<K: CrawlerKind> Engine<K> {
                     let error = Arc::new(error);
                     if let Err(cleanup_error) = kind
                         .cleanup(RequestOutcome::ExecuteFailed {
-                            request: request_arc,
+                            request: Arc::clone(&request_arc),
                             error: error.clone(),
                         })
                         .await
@@ -450,7 +447,7 @@ impl<K: CrawlerKind> Engine<K> {
                     return AttemptOutput {
                         result: Err(error),
                         duration: started.elapsed(),
-                        request: request_owned,
+                        request: Arc::unwrap_or_clone(request_arc),
                         observation: AttemptObservation::default(),
                     };
                 }
@@ -519,7 +516,7 @@ impl<K: CrawlerKind> Engine<K> {
             AttemptOutput {
                 result,
                 duration: started.elapsed(),
-                request: request_owned,
+                request: Arc::unwrap_or_clone(request_arc),
                 observation,
             }
         })
@@ -618,8 +615,10 @@ impl<K: CrawlerKind> Engine<K> {
                 lease.request.loaded_url = observation.loaded_url.clone();
                 lease.request.state = RequestState::Done;
                 lease.request.handled_at = Some(OffsetDateTime::now_utc());
-                let snapshot = Arc::new(lease.request.clone());
-                let retry_count = snapshot.retry_count;
+                let retry_count = lease.request.retry_count;
+                let snapshot_wanted = self.shared.events.subscriber_count() > 0
+                    || self.shared.results_tx.receiver_count() > 0;
+                let snapshot = snapshot_wanted.then(|| Arc::new(lease.request.clone()));
                 self.shared
                     .queue
                     .mark_handled(lease)
@@ -630,18 +629,20 @@ impl<K: CrawlerKind> Engine<K> {
                     observation.status.map(|status| status.as_u16()),
                     retry_count,
                 );
-                let handled = HandledRequest {
-                    request: snapshot,
-                    loaded_url: observation.loaded_url,
-                    outcome: RequestFinalState::Succeeded,
-                    response_status: observation.status,
-                    retry_count,
-                    duration: total,
-                };
-                self.shared
-                    .events
-                    .emit(CrawlerEvent::RequestFinished(handled.clone()));
-                let _ = self.shared.results_tx.send(handled);
+                if let Some(snapshot) = snapshot {
+                    let handled = HandledRequest {
+                        request: snapshot,
+                        loaded_url: observation.loaded_url,
+                        outcome: RequestFinalState::Succeeded,
+                        response_status: observation.status,
+                        retry_count,
+                        duration: total,
+                    };
+                    self.shared
+                        .events
+                        .emit(CrawlerEvent::RequestFinished(handled.clone()));
+                    let _ = self.shared.results_tx.send(handled);
+                }
                 Ok(())
             }
             Err(error) if error.is_critical() => {
@@ -929,7 +930,7 @@ mod tests {
         autoscale::{
             AutoscaleMode, AutoscaledPool, AutoscaledPoolOptions, LoadSignal, LoadSnapshot,
         },
-        crawler::{BasicContext, BasicKind},
+        crawler::{BasicContext, BasicKind, Crawler},
         events::EventBus,
         router::Router,
         statistics::STATISTICS_PERSIST_KEY,
@@ -1630,6 +1631,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_handler_runs_with_zero_subscribers() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (mut engine, shared) = engine_with(
+            3,
+            2,
+            |_ctx: BasicContext| async {
+                Err(CrawlError::non_retryable(anyhow::anyhow!("permanent")))
+            },
+            |_| {},
+        )
+        .await;
+        let captured = Arc::clone(&calls);
+        engine.failed_handler = Some(Arc::new(move |ctx: FailedRequestContext| {
+            let captured = Arc::clone(&captured);
+            async move {
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(ctx.request.unique_key.clone());
+                Ok(())
+            }
+        }));
+        assert_eq!(shared.events.subscriber_count(), 0);
+        assert_eq!(shared.results_tx.receiver_count(), 0);
+
+        let stats = engine.run().await.unwrap();
+
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls.iter().collect::<HashSet<_>>().len(), 3);
+        assert_eq!(stats.requests_failed, 3);
+    }
+
+    #[tokio::test]
     async fn critical_halts_engine() {
         let (engine, shared) = engine_with(
             10,
@@ -2192,6 +2227,46 @@ mod tests {
             results.try_recv(),
             Err(tokio::sync::broadcast::error::TryRecvError::Empty)
                 | Err(tokio::sync::broadcast::error::TryRecvError::Closed)
+        ));
+    }
+
+    #[tokio::test]
+    async fn pre_run_results_subscriber_receives_every_handled_request() {
+        const REQUESTS: usize = 32;
+
+        let crawler = Crawler::builder(BasicKind)
+            .storage_client(Arc::new(MemoryStorageClient::new()))
+            .request_handler(|_ctx: BasicContext| async { Ok(()) })
+            .max_concurrency(4)
+            .build()
+            .await
+            .unwrap();
+        let start_requests = (0..REQUESTS)
+            .map(|index| {
+                Request::get(format!("https://example.invalid/pre-run/{index}"))
+                    .build()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let expected_keys = start_requests
+            .iter()
+            .map(|request| request.unique_key.clone())
+            .collect::<HashSet<_>>();
+        let mut results = crawler.results();
+
+        let stats = crawler.run(start_requests).await.unwrap();
+
+        let mut received_keys = HashSet::new();
+        for _ in 0..REQUESTS {
+            let result = results.recv().await.unwrap();
+            assert_eq!(result.outcome, RequestFinalState::Succeeded);
+            assert!(received_keys.insert(result.request.unique_key.clone()));
+        }
+        assert_eq!(received_keys, expected_keys);
+        assert_eq!(stats.requests_finished, REQUESTS as u64);
+        assert!(matches!(
+            results.try_recv(),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty)
         ));
     }
 

@@ -79,3 +79,54 @@ TLS, DNS, retries/errors, anti-bot behavior, JavaScript rendering, or politeness
 Raw samples and the generated detailed report for this run are under
 `benchmarks/spider-bench/target/results/1784929992-*` in the machine that ran
 the suite.
+
+## Configuration disclosures and diagnostic scenarios
+
+The published millipede rows above were measured at `6a47106` with sessions
+disabled (`HttpKind::builder().disable_sessions()`) and the then-only eager DOM
+path, matching spider, Colly, and Crawlee, none of which do equivalent session-
+pool work in this suite. The current harness now opts headline runs into
+`HtmlProcessingMode::Adaptive` (lazy DOM + adaptive streaming link extraction,
+ADR-0009) explicitly; the library default remains `EagerDom`. Publish new
+Adaptive numbers only from a fresh full run rather than attributing the
+historical table to the new mode. The dual-mode conformance gate passed 5/5
+trials with identical frontier digests (URL sets, stored request IDs, off-host/
+strategy-skip counts) across both modes. Conformance trials always pair
+`EagerDom` against `millipede-adaptive`, so the gate never degenerates into
+comparing `Adaptive` with itself.
+
+The harness also provides diagnostic (non-headline) tooling used to attribute
+the gaps above before optimizing:
+
+- **`compressed-identity`** — the `compressed` corpus served without gzip
+  (identical bodies, checksums, and gates). The wall/CPU delta between the
+  pair isolates gzip-decompression cost from HTML/DOM cost; run it via
+  `cargo bench-spider orchestrate --scenario compressed-identity`.
+- **`conformance`** — an adversarial-HTML corpus (misnested/adoption-agency
+  anchors, foster-parented table content, template/RAWTEXT/RCDATA/plaintext
+  apparent anchors, multiple/invalid `<base>`, entity-encoded hrefs including
+  legacy no-semicolon forms, fragments, relative traversals, SVG/MathML/
+  `foreignObject`, an XHTML-content-type page, and a non-UTF-8 page). Ground
+  truth is a simulated DOM-path crawl; each trial must reproduce the exact
+  discovered-URL set, the request-ID derivation (stored IDs validated against
+  the canonical derivation), and per-page off-host rejection counts
+  (commutative digest) plus the server hit-set/off-host gates. The scenario
+  runs the `millipede`/`millipede-adaptive` pair; an `--engines` filter that
+  would silently drop half the pair is rejected (explicit single-mode runs
+  remain possible via exactly `--engines millipede` or
+  `--engines millipede-adaptive`). This is the parity gate that any change to
+  millipede's link-extraction path (in particular `Adaptive` vs `EagerDom`)
+  must pass identically across 5 trials per mode before defaults change. It
+  is a correctness gate, not a throughput row.
+- **Phase timing** — setting `SPIDER_BENCH_PHASES=1` adds a per-trial
+  `phases` object to millipede samples (handler/accounting/extract/enqueue
+  cumulative wall-time sums) and a handler phase-decomposition section to
+  the summary: per-phase shares of total handler wall-time, with process CPU
+  reported separately. The sums overlap under concurrency and include await
+  time, so they are not CPU and are never subtracted from it. Off by
+  default; headline runs are uninstrumented.
+- **`--engines`** — `cargo bench-spider orchestrate --engines
+  millipede,baseline` restricts a run to the named engines (external runners
+  are only built when needed); `cargo bench-spider compare before.jsonl
+  after.jsonl` reports per-row before/after medians with deltas for
+  validating a performance change against a saved baseline run.

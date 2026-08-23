@@ -20,6 +20,9 @@ workspace = true
 millipede-core = { path = "../millipede-core", version = "0.1.0" }
 millipede-http = { path = "../millipede-http", version = "0.1.0" }
 scraper = { workspace = true }
+lol_html = { workspace = true }
+htmlize = { workspace = true }
+bytes = { workspace = true }
 url = { workspace = true }
 http = { workspace = true }
 futures-util = { workspace = true }
@@ -35,7 +38,7 @@ serde_json = { workspace = true }
 millipede-storage-memory = { path = "../millipede-storage-memory" }
 tokio = { workspace = true, features = ["test-util"] }
 criterion = { workspace = true, features = ["async_tokio"] }
-lol_html = { workspace = true }
+proptest = { workspace = true }
 
 [[bench]]
 name = "selector_bench"

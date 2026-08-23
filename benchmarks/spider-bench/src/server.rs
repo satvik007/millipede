@@ -315,9 +315,19 @@ async fn handle(State(state): State<Arc<ServerState>>, req: Request<Body>) -> Re
         .bytes_on_wire
         .fetch_add(body.len() as u64, Ordering::AcqRel);
 
+    // Path-suffix content-type convention: scenarios render bodies before the
+    // ephemeral port (or any per-page metadata channel) exists, so `*.xhtml`
+    // paths are the way a scenario requests the `application/xhtml+xml`
+    // content type (used by the conformance corpus to exercise millipede's
+    // XHTML gate / static DOM routing). Everything else is `text/html`.
+    let content_type = if path.ends_with(".xhtml") {
+        "application/xhtml+xml"
+    } else {
+        "text/html; charset=utf-8"
+    };
     let mut builder = Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CONTENT_TYPE, content_type)
         .header(header::CONTENT_LENGTH, body.len())
         .header(header::CACHE_CONTROL, "no-store");
     if let Some(enc) = encoding {

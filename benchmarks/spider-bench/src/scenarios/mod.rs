@@ -13,6 +13,7 @@ use crate::scenario::ScenarioSpec;
 
 pub mod books;
 pub mod compressed;
+pub mod conformance;
 pub mod hn;
 pub mod latency;
 pub mod mesh;
@@ -21,7 +22,8 @@ pub mod redirects;
 pub mod tree;
 pub mod wide;
 
-/// All scenario names, in PLAN.md §4 matrix order.
+/// All headline scenario names, in PLAN.md §4 matrix order. `--scenario all`
+/// runs exactly this set.
 pub const ALL: &[&str] = &[
     "tree",
     "wide",
@@ -34,6 +36,27 @@ pub const ALL: &[&str] = &[
     "hn",
 ];
 
+/// On-demand scenarios (run via `--scenario <name>`, never part of `all`):
+/// - `compressed-identity`: the `compressed` corpus served identity-encoded —
+///   the B2 control isolating gzip CPU from DOM-parse CPU.
+/// - `conformance`: the adversarial-HTML `HtmlProcessingMode` parity gate
+///   (millipede-only; see [`conformance`] module docs).
+pub const EXTRA: &[&str] = &["compressed-identity", "conformance"];
+
+/// Whether `name` is a known scenario (headline or on-demand).
+pub fn is_known(name: &str) -> bool {
+    ALL.contains(&name) || EXTRA.contains(&name)
+}
+
+/// All known scenario names, for error messages.
+fn known_names() -> String {
+    ALL.iter()
+        .chain(EXTRA)
+        .copied()
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Resolves the per-page work fn for a scenario WITHOUT building the site.
 ///
 /// Child trials use this: they receive ground truth from the orchestrator
@@ -43,8 +66,9 @@ pub fn work(name: &str) -> anyhow::Result<crate::scenario::PageWork> {
     match name {
         "books" => Ok(crate::scenario::PageWork::Extract(books::extract)),
         "hn" => Ok(crate::scenario::PageWork::Extract(hn::extract)),
-        other if ALL.contains(&other) => Ok(crate::scenario::PageWork::Accounting),
-        other => anyhow::bail!("unknown scenario `{other}`; known: {}", ALL.join(", ")),
+        "conformance" => Ok(crate::scenario::PageWork::FrontierConformance),
+        other if is_known(other) => Ok(crate::scenario::PageWork::Accounting),
+        other => anyhow::bail!("unknown scenario `{other}`; known: {}", known_names()),
     }
 }
 
@@ -58,8 +82,10 @@ pub fn build(name: &str, nonce: &str, depth: Option<u32>) -> anyhow::Result<Scen
         "payload" => payload::build(nonce, depth),
         "redirects" => redirects::build(nonce, depth),
         "compressed" => compressed::build(nonce, depth),
+        "compressed-identity" => compressed::build_identity(nonce, depth),
         "books" => books::build(nonce, depth),
         "hn" => hn::build(nonce, depth),
-        other => anyhow::bail!("unknown scenario `{other}`; known: {}", ALL.join(", ")),
+        "conformance" => conformance::build(nonce, depth),
+        other => anyhow::bail!("unknown scenario `{other}`; known: {}", known_names()),
     }
 }
