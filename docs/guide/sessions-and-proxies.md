@@ -1,9 +1,9 @@
 # Sessions and proxies
 
 Sessions give requests a reusable crawling identity: cookies, user data, an error score, a usage
-count, and a stable `SessionId`. Proxy configuration independently decides how a request reaches
-its target. `HttpKind` integrates both and exposes the selected values as `ctx.session` and
-`ctx.proxy_info`.
+count, and a stable `SessionIdentity`. Its `SessionId` also keys fingerprint selection, proxy
+stickiness, browser profile inputs, and the future transport profile. `HttpKind` integrates these
+pieces and exposes the selected values as `ctx.session` and `ctx.proxy_info`.
 
 ## Session lifecycle
 
@@ -100,30 +100,56 @@ persistable `CookieJar` instead of a reqwest-specific store or an async lock.
 
 `ProxyConfiguration` supports four selection shapes:
 
-- `round_robin(urls)` cycles through a static list.
+- `round_robin(urls)` keeps a session (or request without sessions) on one stable endpoint;
+  explicit proxy-rotation generations advance through the static list.
 - `rotating(urls, RotationStrategy)` selects round-robin or random rotation.
 - `tiered(tiers)` starts at a lower tier and escalates a target domain after blocking.
 - `custom(resolver)` delegates selection to an async `ProxyResolver`.
 
-`new_url(context).await` returns the selected URL, or `None` for a direct request.
-`new_proxy_info(context).await` returns parsed `ProxyInfo` with tier and session metadata.
-`ProxyResolveContext::new()` can be enriched with `request`, `session_id`, and `attempt`.
+`select(context).await` returns a `ProxySelection` containing parsed proxy information plus an
+opaque exact-feedback token. Unlike `Option<ProxyInfo>`, it distinguishes a configured direct
+route from exhausted tiers. `ProxyResolveContext::new()` can be enriched with `request`,
+`session_id`, and `attempt`; `select_with_options` additionally carries a persistent explicit
+rotation generation.
 
 ```rust
-use millipede::{ProxyConfiguration, ProxyResolveContext};
+use millipede::{ProxyConfiguration, ProxyOutcome, ProxyResolveContext};
 
 let proxies = ProxyConfiguration::round_robin([
     "http://proxy-a.example:8000".parse()?,
     "http://proxy-b.example:8000".parse()?,
 ]);
-let info = proxies
-    .new_proxy_info(ProxyResolveContext::new().attempt(0))
-    .await?;
+let selection = proxies.select(ProxyResolveContext::new().attempt(0)).await?;
+let info = selection.proxy_info();
+let feedback = proxies.report_selection(&selection, ProxyOutcome::Success);
 ```
 
-For tiered configurations, `report_blocked(&target_url)` escalates the domain unless a recovery
-probe failed. `report_success(&target_url)` accepts a successful lower-tier recovery probe. These
-methods are harmless no-ops for non-tiered configurations.
+For tiered configurations, exact blocked feedback escalates the request's domain by one usable
+tier. After a configured number of reported successes, one exact lower-tier probe is allowed; only
+that probe's token can recover the domain. Duplicate, stale, and foreign feedback is observable in
+`ProxyFeedbackResult` and cannot mutate newer state.
+
+`report_selection_with_disposition` separates the factual `ProxyOutcome` from whether it may
+change tiers. `RecordOnly` retains a block or transport failure without escalating, while
+`ApplyTransition` lets it advance or exhaust the route. `Abandoned` is reserved for attempts that
+never meaningfully evaluated the route and releases an exact recovery probe without learning from
+it. `ProxyFeedbackResult::Unavailable` identifies terminal `MarkExhausted` state separately from a
+reusable highest tier.
+
+`TieredProxyOptions` bounds retained domains and per-domain outcome history, configures the
+successes required for recovery probes, and chooses highest-tier exhaustion behavior. Empty tiers
+are skipped, while `None` inside a tier explicitly represents direct access. Session-bound static
+and tier endpoints are deterministic. A block policy's `RotateProxy` action supplies an explicit
+`ProxySelectionOptions::proxy_rotation` generation without changing the session identity.
+
+Custom resolvers can override `ProxyResolver::resolve_with_options` to consume the same persistent
+rotation generation. Existing resolvers remain compatible through its default implementation.
+
+`new_url`, `new_proxy_info`, `report_blocked`, and `report_success` remain compatibility helpers;
+the selection helpers return an error rather than collapsing exhausted tiers into direct access.
+Their latest-selection feedback association is intended for sequential compatibility use. New and
+concurrent crawler integrations use `ProxySelection` feedback so responses cannot be credited to
+the wrong probe.
 
 ## Proxy buckets and retry strategy
 
@@ -143,6 +169,9 @@ let buckets = millipede::ProxyBuckets::new()
 `ProxyStrategy` that selects a `ProxyKind` from each `ProxyRouteContext`. The resulting
 `ProxyInfo`, when present, is available to handlers as `ctx.proxy_info`.
 
+HTTP clients support proxy URLs with embedded credentials. The Chromiumoxide browser provider
+rejects proxy URLs containing a username or password before launch because its authentication API
+cannot safely restrict those credentials to proxy challenges.
+
 Sessions and proxies also provide the stable seed and route metadata needed for coherent browser
-profiles. Continue with [Fingerprinting](./fingerprinting.md) for the supported v0.1 consistency
-layer.
+profiles. Continue with [Fingerprinting](./fingerprinting.md) for the v0.2 identity model.

@@ -30,6 +30,10 @@ pub struct AttemptOverrides {
     pub user_agent_profile: Option<String>,
     /// Delay before the next attempt begins.
     pub backoff: Option<Duration>,
+    /// Session identity retained for a non-rotating retry.
+    pub session_id: Option<SessionId>,
+    /// Persistent generation for deterministic rotation of the session's sticky proxy endpoint.
+    pub proxy_rotation: u32,
 }
 
 /// Borrowed metadata describing a failed request attempt.

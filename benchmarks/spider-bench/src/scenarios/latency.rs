@@ -51,7 +51,10 @@ fn render_page(nonce: &str, i: usize, pages: usize) -> anyhow::Result<Bytes> {
     // 1 duplicate root link.
     writeln!(html, "<a href=\"/{nonce}/p/0\">root</a>")?;
     // 1 off-host trap link (portless `localhost`; see module docs).
-    writeln!(html, "<a href=\"http://localhost/{nonce}/p/{i}\">offhost</a>")?;
+    writeln!(
+        html,
+        "<a href=\"http://localhost/{nonce}/p/{i}\">offhost</a>"
+    )?;
     html.push_str("</body></html>\n");
 
     // Pad with `<!--xxx...-->` to the exact size.

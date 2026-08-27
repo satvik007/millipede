@@ -31,7 +31,7 @@ export default function HomePage() {
           cargo add millipede --git https://github.com/satvik007/millipede
         </code>
         <p className="text-xs text-fd-muted-foreground">
-          Once 0.1.0 lands on crates.io, this becomes plain{' '}
+          Once 0.2.0 lands on crates.io, this becomes plain{' '}
           <code className="font-mono">cargo add millipede</code>.
         </p>
       </div>

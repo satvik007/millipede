@@ -48,6 +48,42 @@ impl HttpStatusError {
     }
 }
 
+/// Parses an HTTP `Retry-After` header and caps untrusted delays at ten minutes.
+///
+/// Both delta-seconds and RFC 2822 dates are accepted. Past dates produce a zero duration.
+pub fn parse_retry_after(headers: &HeaderMap, now: time::OffsetDateTime) -> Option<Duration> {
+    const MAX_RETRY_AFTER: Duration = Duration::from_secs(600);
+
+    let value = headers
+        .get(http::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim();
+    if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        let seconds = value.parse::<u64>().unwrap_or(u64::MAX);
+        return Some(Duration::from_secs(seconds.min(MAX_RETRY_AFTER.as_secs())));
+    }
+
+    let date_value = if let Some(prefix) = value.strip_suffix(" GMT") {
+        format!("{prefix} +0000")
+    } else {
+        value.to_owned()
+    };
+    let date =
+        time::OffsetDateTime::parse(&date_value, &time::format_description::well_known::Rfc2822)
+            .ok()?;
+    if date <= now {
+        return Some(Duration::ZERO);
+    }
+    let duration = Duration::try_from(date - now).ok()?;
+    Some(duration.min(MAX_RETRY_AFTER))
+}
+
+/// Parses `Retry-After` relative to the current UTC time.
+pub fn parse_retry_after_now(headers: &HeaderMap) -> Option<Duration> {
+    parse_retry_after(headers, time::OffsetDateTime::now_utc())
+}
+
 /// An error produced while preparing or executing an HTTP request.
 ///
 /// # Examples

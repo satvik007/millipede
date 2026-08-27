@@ -66,6 +66,8 @@ pub mod session;
 pub mod sitemap;
 /// Failure-artifact capture and reload support.
 pub mod snapshot;
+/// Stable hashing primitives for cross-layer selection contracts.
+pub mod stable;
 /// Crawl statistics, rates, and persistence.
 pub mod statistics;
 /// Object-safe storage abstractions and typed convenience wrappers.
@@ -75,7 +77,12 @@ mod util;
 
 /// Commonly used items from this crate.
 pub mod prelude {
-    pub use crate::antibot::{AntiBotDetector, AntiBotSignals, DefaultAntiBotDetector};
+    pub use crate::antibot::{
+        AntiBotDetector, AntiBotSignals, BlockAction, BlockDetection, BlockEvidence,
+        BlockExecution, BlockKind, BlockPolicy, BlockPolicyInput, CompositeAntiBotDetector,
+        DefaultAntiBotDetector, DefaultBlockPolicy, DetectionConfidence, FixedBlockPolicy,
+        MAX_BLOCK_EVIDENCE,
+    };
     pub use crate::autoscale::{
         AimdController, AutoscaleMode, AutoscaledPool, AutoscaledPoolOptions, ClientLoadSignal,
         ClientLoadSignalHandle, CpuLoadSignal, CpuLoadSignalOptions, LoadSignal, LoadSnapshot,
@@ -92,7 +99,7 @@ pub mod prelude {
     pub use crate::enqueue::{
         EnqueueLinker, EnqueueLinksOptions, EnqueueResult, SkipReason, SkippedUrl,
     };
-    pub use crate::errors::{AntiBotTech, CrawlError};
+    pub use crate::errors::{AntiBotTech, BlockFailure, CrawlError};
     pub use crate::events::{
         CrawlerEvent, EventBus, EventStream, HandledRequest, RequestFinalState, ResultStream,
     };
@@ -107,8 +114,10 @@ pub mod prelude {
         SkippedHandler, TransformResult, UrlMatch, UrlPattern,
     };
     pub use crate::proxy::{
-        ProxyBuckets, ProxyConfiguration, ProxyInfo, ProxyKind, ProxyResolveContext, ProxyResolver,
-        ProxyRouteContext, ProxyStrategy, RotationStrategy,
+        ProxyBuckets, ProxyConfiguration, ProxyExhaustionPolicy, ProxyFeedbackDisposition,
+        ProxyFeedbackResult, ProxyFeedbackToken, ProxyInfo, ProxyKind, ProxyOutcome,
+        ProxyResolveContext, ProxyResolver, ProxyRouteContext, ProxySelection,
+        ProxySelectionOptions, ProxyStrategy, RotationStrategy, TieredProxyOptions,
     };
     pub use crate::request::{
         HeaderMap, IntoUrl, Method, Request, RequestBody, RequestBuildError, RequestBuilder,
@@ -119,7 +128,7 @@ pub mod prelude {
     };
     pub use crate::router::{HasRequest, MethodFilter, Router};
     pub use crate::session::{
-        SESSION_POOL_PERSIST_KEY, Session, SessionConfig, SessionId, SessionPool,
+        SESSION_POOL_PERSIST_KEY, Session, SessionConfig, SessionId, SessionIdentity, SessionPool,
         SessionPoolOptions, SessionToken,
     };
     pub use crate::sitemap::{

@@ -68,7 +68,12 @@ fn detects_cloudflare_from_header_only() {
     let mut headers = HeaderMap::new();
     headers.insert("cf-ray", HeaderValue::from_static("abc"));
     assert_eq!(
-        detect(&DefaultAntiBotDetector::new(), &headers, b""),
+        detect_with_status(
+            &DefaultAntiBotDetector::new(),
+            &headers,
+            b"",
+            StatusCode::FORBIDDEN,
+        ),
         Some(AntiBotTech::Cloudflare)
     );
 }
@@ -78,7 +83,12 @@ fn detects_kasada_from_header_only() {
     let mut headers = HeaderMap::new();
     headers.insert("x-kpsdk-ct", HeaderValue::from_static("fixture"));
     assert_eq!(
-        detect(&DefaultAntiBotDetector::new(), &headers, b""),
+        detect_with_status(
+            &DefaultAntiBotDetector::new(),
+            &headers,
+            b"",
+            StatusCode::FORBIDDEN,
+        ),
         Some(AntiBotTech::Kasada)
     );
 }
@@ -88,7 +98,12 @@ fn detects_datadome_from_header_only() {
     let mut headers = HeaderMap::new();
     headers.insert("x-datadome", HeaderValue::from_static("fixture"));
     assert_eq!(
-        detect(&DefaultAntiBotDetector::new(), &headers, b""),
+        detect_with_status(
+            &DefaultAntiBotDetector::new(),
+            &headers,
+            b"",
+            StatusCode::FORBIDDEN,
+        ),
         Some(AntiBotTech::DataDome)
     );
 }
@@ -98,7 +113,12 @@ fn detects_perimeterx_from_header_only() {
     let mut headers = HeaderMap::new();
     headers.insert(SET_COOKIE, HeaderValue::from_static("_px=fixture; Path=/"));
     assert_eq!(
-        detect(&DefaultAntiBotDetector::new(), &headers, b""),
+        detect_with_status(
+            &DefaultAntiBotDetector::new(),
+            &headers,
+            b"",
+            StatusCode::FORBIDDEN,
+        ),
         Some(AntiBotTech::PerimeterX)
     );
 }
@@ -108,7 +128,12 @@ fn detects_imperva_from_header_only() {
     let mut headers = HeaderMap::new();
     headers.insert("x-iinfo", HeaderValue::from_static("fixture"));
     assert_eq!(
-        detect(&DefaultAntiBotDetector::new(), &headers, b""),
+        detect_with_status(
+            &DefaultAntiBotDetector::new(),
+            &headers,
+            b"",
+            StatusCode::FORBIDDEN,
+        ),
         Some(AntiBotTech::Imperva)
     );
 }
@@ -121,7 +146,12 @@ fn detects_akamai_from_set_cookie() {
         HeaderValue::from_static("_abck=fixture; Path=/"),
     );
     assert_eq!(
-        detect(&DefaultAntiBotDetector::new(), &headers, b""),
+        detect_with_status(
+            &DefaultAntiBotDetector::new(),
+            &headers,
+            b"",
+            StatusCode::FORBIDDEN,
+        ),
         Some(AntiBotTech::Akamai)
     );
 }
@@ -150,7 +180,16 @@ fn detect(
     headers: &HeaderMap,
     body: &[u8],
 ) -> Option<AntiBotTech> {
+    detect_with_status(detector, headers, body, StatusCode::OK)
+}
+
+fn detect_with_status(
+    detector: &DefaultAntiBotDetector,
+    headers: &HeaderMap,
+    body: &[u8],
+    status: StatusCode,
+) -> Option<AntiBotTech> {
     let final_url = url();
-    let signals = AntiBotSignals::new(StatusCode::OK, headers, body, &final_url);
+    let signals = AntiBotSignals::new(status, headers, body, &final_url);
     detector.detect(&signals)
 }

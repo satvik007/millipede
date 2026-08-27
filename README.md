@@ -8,7 +8,7 @@ An idiomatic Rust web-crawling library inspired by Crawlee.
 [![MSRV 1.85](https://img.shields.io/badge/MSRV-1.85-blue.svg)](https://www.rust-lang.org)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/satvik007/millipede#license)
 
-Millipede is a 0.1.0 release candidate and is **not yet published to crates.io**. While the project follows SemVer, `0.x.0` releases may break the public API; `0.x.y` releases must remain compatible.
+Millipede 0.2.0 is under development and is **not yet published to crates.io**. While the project follows SemVer, `0.x.0` releases may break the public API; `0.x.y` releases must remain compatible.
 
 ## Quick start
 
@@ -58,7 +58,8 @@ This example is doc-tested from the `millipede` crate README.
 | `millipede-browser-chromiumoxide` | Chromium CDP browser provider for the Millipede web crawler, via chromiumoxide. |
 | `millipede-fingerprint` | Browser-like header generation and fingerprint hooks for the Millipede web crawler. |
 
-`millipede-cli` is deferred until post-1.0; the pre-0.2 scaffolding plan uses a `cargo-generate` template instead.
+`millipede-cli` is deferred until post-1.0; project scaffolding currently uses the bundled
+`cargo-generate` templates instead.
 
 ## Examples
 
@@ -83,14 +84,14 @@ The browser examples require Chrome or Chromium. Set `MILLIPEDE_CHROME` to overr
 
 ## Documentation
 
+- [Roadmap 2.0: releases 0.2–0.6](https://github.com/satvik007/millipede/blob/main/docs/ROADMAP-2.0.md)
 - [Benchmark overview](https://github.com/satvik007/millipede/blob/main/docs/benchmarks.md)
 - [Millipede vs Spider vs Colly vs Crawlee](https://github.com/satvik007/millipede/blob/main/docs/benchmarks-vs-crawlers.md)
 - [Autoscaler](https://github.com/satvik007/millipede/blob/main/docs/guide/autoscaler.md)
 - [Fingerprinting](https://github.com/satvik007/millipede/blob/main/docs/guide/fingerprinting.md)
+- [Migrating from Crawlee](https://github.com/satvik007/millipede/blob/main/docs/guide/migrating-from-crawlee.md)
 - [Crawlee storage migration](https://github.com/satvik007/millipede/blob/main/docs/guide/crawlee-storage-migration.md)
 - [Extras policy](https://github.com/satvik007/millipede/blob/main/docs/guide/extras.md)
-
-The `migrating-from-crawlee` guide is not present in this checkout, so it is not linked here.
 
 ## Development
 

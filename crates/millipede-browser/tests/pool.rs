@@ -14,7 +14,12 @@ use millipede_browser::{
 };
 use millipede_core::{
     cookies::Cookie,
-    proxy::ProxyConfiguration,
+    errors::CrawlError,
+    proxy::{
+        ProxyConfiguration, ProxyExhaustionPolicy, ProxyOutcome, ProxyResolveContext,
+        ProxyResolver, TieredProxyOptions,
+    },
+    request::Request,
     session::{Session, SessionConfig},
 };
 
@@ -24,6 +29,7 @@ struct FakeStats {
     page_create_attempts: usize,
     page_close_attempts: usize,
     pages_created: usize,
+    page_browser_ids: Vec<u64>,
     pages_closed: Vec<u64>,
     browsers_closed: usize,
     open_pages: i64,
@@ -204,11 +210,11 @@ impl BrowserProvider for FakeProvider {
     }
 
     async fn new_page(&self, browser: &Self::Browser) -> Result<Self::Page, BrowserError> {
-        let _browser_id = browser.id;
-        self.stats
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .page_create_attempts += 1;
+        {
+            let mut stats = self.stats.lock().unwrap_or_else(|error| error.into_inner());
+            stats.page_create_attempts += 1;
+            stats.page_browser_ids.push(browser.id);
+        }
         if self.block_next_page.swap(false, Ordering::SeqCst) {
             self.page_release.notified().await;
         }
@@ -255,6 +261,25 @@ fn stats(provider: &FakeProvider) -> std::sync::MutexGuard<'_, FakeStats> {
         .stats
         .lock()
         .unwrap_or_else(|error| error.into_inner())
+}
+
+struct RecordingAttemptResolver {
+    seen: Arc<Mutex<Vec<(String, u32)>>>,
+    proxy_url: url::Url,
+}
+
+#[async_trait::async_trait]
+impl ProxyResolver for RecordingAttemptResolver {
+    async fn resolve(&self, ctx: ProxyResolveContext<'_>) -> Result<Option<url::Url>, CrawlError> {
+        let request = ctx
+            .request
+            .expect("page request must reach proxy resolution");
+        self.seen
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push((request.url.to_string(), ctx.attempt));
+        Ok(Some(self.proxy_url.clone()))
+    }
 }
 
 #[tokio::test]
@@ -990,6 +1015,403 @@ async fn pre_launch_proxy_and_args_reach_the_provider() {
             );
         }
         page.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn configured_pool_proxy_cannot_be_overridden_by_pre_launch_hook() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let proxy_url = url::Url::parse("http://proxy.example:8080").unwrap();
+        let hooks = BrowserHooks::default().push_pre_launch(|context| context.proxy = None);
+        let options = BrowserPoolOptions::new()
+            .with_proxy(Some(ProxyConfiguration::round_robin([proxy_url])))
+            .with_hooks(hooks);
+        let pool = BrowserPool::new(provider.clone(), options);
+
+        let error = pool.new_page(PageOptions::new()).await.unwrap_err();
+        assert!(matches!(&error, BrowserError::Launch(_)));
+        assert!(
+            error
+                .to_string()
+                .contains("pre-launch hooks cannot override a BrowserPool proxy selection")
+        );
+        assert_eq!(stats(&provider).launches, 0);
+
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn managed_proxy_rejects_conflicting_hook_args_while_unmanaged_launches_allow_them() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        for argument in [
+            "--proxy-server=http://override.example:9000",
+            "--no-proxy-server",
+        ] {
+            let provider = FakeProvider::new();
+            let proxy_url = url::Url::parse("http://managed.example:8080").unwrap();
+            let hooks = BrowserHooks::default().with_launch_args(vec![argument.to_owned()]);
+            let options = BrowserPoolOptions::new()
+                .with_proxy(Some(ProxyConfiguration::round_robin([proxy_url])))
+                .with_hooks(hooks);
+            let pool = BrowserPool::new(provider.clone(), options);
+
+            let error = pool.new_page(PageOptions::new()).await.unwrap_err();
+            assert!(matches!(&error, BrowserError::Launch(_)));
+            assert!(error.to_string().contains("managed proxy selection"));
+            assert_eq!(stats(&provider).launches, 0);
+            pool.shutdown().await.unwrap();
+        }
+
+        let provider = FakeProvider::new();
+        let arguments = vec![
+            "--proxy-server=http://caller.example:9000".to_owned(),
+            "--no-proxy-server".to_owned(),
+        ];
+        let options = BrowserPoolOptions::new()
+            .with_hooks(BrowserHooks::default().with_launch_args(arguments.clone()));
+        let pool = BrowserPool::new(provider.clone(), options);
+        let page = pool.new_page(PageOptions::new()).await.unwrap();
+
+        assert_eq!(stats(&provider).launch_contexts[0].1, arguments);
+        page.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn custom_proxy_resolver_receives_request_retry_count_as_attempt() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let proxy_url = url::Url::parse("http://proxy.example:8080").unwrap();
+        let proxy = ProxyConfiguration::custom(RecordingAttemptResolver {
+            seen: Arc::clone(&seen),
+            proxy_url,
+        });
+        let pool = BrowserPool::new(provider, BrowserPoolOptions::new().with_proxy(Some(proxy)));
+        let mut request = Request::get("https://target.example/path").build().unwrap();
+        request.retry_count = 3;
+        let page = pool
+            .new_page(PageOptions::new().with_request(Arc::new(request)))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            *seen.lock().unwrap_or_else(|error| error.into_inner()),
+            vec![("https://target.example/path".to_owned(), 3)]
+        );
+
+        page.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn same_session_reuses_browser_and_its_launch_proxy() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let proxy_url = url::Url::parse("http://proxy.example:8080").unwrap();
+        let pool = BrowserPool::new(
+            provider.clone(),
+            BrowserPoolOptions::new()
+                .with_proxy(Some(ProxyConfiguration::round_robin([proxy_url.clone()]))),
+        );
+        let session = Arc::new(Session::new(SessionConfig::default()));
+
+        let first = pool
+            .new_page(PageOptions::new().with_session(Arc::clone(&session)))
+            .await
+            .unwrap();
+        let second = pool
+            .new_page(PageOptions::new().with_session(Arc::clone(&session)))
+            .await
+            .unwrap();
+
+        assert_eq!(stats(&provider).launches, 1);
+        assert_eq!(stats(&provider).page_browser_ids, vec![1, 1]);
+        assert_eq!(first.proxy_info().unwrap().url, proxy_url);
+        assert_eq!(second.proxy_info().unwrap().url, proxy_url);
+        assert_eq!(
+            first.proxy_info().unwrap().session_id,
+            Some(session.id().clone())
+        );
+        assert_eq!(second.proxy_info().unwrap(), first.proxy_info().unwrap());
+
+        first.close().await.unwrap();
+        second.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn explicit_proxy_rotation_uses_a_new_exact_browser_affinity() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let first_proxy = url::Url::parse("http://proxy-one.example:8080").unwrap();
+        let second_proxy = url::Url::parse("http://proxy-two.example:8080").unwrap();
+        let pool = BrowserPool::new(
+            provider.clone(),
+            BrowserPoolOptions::new().with_proxy(Some(ProxyConfiguration::round_robin([
+                first_proxy,
+                second_proxy,
+            ]))),
+        );
+        let session = Arc::new(Session::new(SessionConfig::default()));
+
+        let sticky = pool
+            .new_page(PageOptions::new().with_session(Arc::clone(&session)))
+            .await
+            .unwrap();
+        let rotated = pool
+            .new_page(
+                PageOptions::new()
+                    .with_session(session)
+                    .with_proxy_rotation(1),
+            )
+            .await
+            .unwrap();
+
+        assert_ne!(
+            sticky.proxy_info().unwrap().url,
+            rotated.proxy_info().unwrap().url
+        );
+        assert_eq!(stats(&provider).launches, 2);
+        assert_eq!(stats(&provider).page_browser_ids, vec![1, 2]);
+
+        sticky.close().await.unwrap();
+        rotated.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn different_sessions_never_cross_reuse_browsers() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let pool = BrowserPool::new(provider.clone(), BrowserPoolOptions::new());
+        let first_session = Arc::new(Session::new(SessionConfig::default()));
+        let second_session = Arc::new(Session::new(SessionConfig::default()));
+        assert_ne!(first_session.id(), second_session.id());
+
+        let first = pool
+            .new_page(PageOptions::new().with_session(first_session))
+            .await
+            .unwrap();
+        let second = pool
+            .new_page(PageOptions::new().with_session(second_session))
+            .await
+            .unwrap();
+
+        assert_eq!(stats(&provider).launches, 2);
+        assert_eq!(stats(&provider).page_browser_ids, vec![1, 2]);
+
+        first.close().await.unwrap();
+        second.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn max_browser_capacity_recycles_idle_incompatible_session() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let options = BrowserPoolOptions::new()
+            .with_max_browsers(Some(1))
+            .with_page_acquire_timeout(Duration::from_secs(1));
+        let pool = BrowserPool::new(provider.clone(), options);
+        let first_session = Arc::new(Session::new(SessionConfig::default()));
+        let second_session = Arc::new(Session::new(SessionConfig::default()));
+
+        let first = pool
+            .new_page(PageOptions::new().with_session(first_session))
+            .await
+            .unwrap();
+        first.close().await.unwrap();
+        let second = pool
+            .new_page(PageOptions::new().with_session(second_session))
+            .await
+            .unwrap();
+
+        {
+            let stats = stats(&provider);
+            assert_eq!(stats.launches, 2);
+            assert_eq!(stats.page_browser_ids, vec![1, 2]);
+            assert_eq!(stats.browsers_closed, 1);
+        }
+
+        second.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn unbounded_pool_recycles_idle_incompatible_session_instead_of_accumulating() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let pool = BrowserPool::new(provider.clone(), BrowserPoolOptions::new());
+        let first_session = Arc::new(Session::new(SessionConfig::default()));
+        let second_session = Arc::new(Session::new(SessionConfig::default()));
+
+        let first = pool
+            .new_page(PageOptions::new().with_session(first_session))
+            .await
+            .unwrap();
+        first.close().await.unwrap();
+        let second = pool
+            .new_page(PageOptions::new().with_session(second_session))
+            .await
+            .unwrap();
+
+        {
+            let stats = stats(&provider);
+            assert_eq!(stats.launches, 2);
+            assert_eq!(stats.page_browser_ids, vec![1, 2]);
+            assert_eq!(stats.browsers_closed, 1);
+        }
+
+        second.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn request_scoped_tier_selection_controls_exact_browser_affinity() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let high_proxy = url::Url::parse("http://tier-one.example:8080").unwrap();
+        let proxy = ProxyConfiguration::tiered(vec![vec![None], vec![Some(high_proxy.clone())]]);
+        let session = Arc::new(Session::new(SessionConfig::default()));
+        let promoted_request = Arc::new(
+            Request::get("https://promoted.example/path")
+                .build()
+                .unwrap(),
+        );
+        let fresh_request = Arc::new(Request::get("https://fresh.example/path").build().unwrap());
+
+        let initial = proxy
+            .select(
+                ProxyResolveContext::new()
+                    .request(&promoted_request)
+                    .session_id(session.id()),
+            )
+            .await
+            .unwrap();
+        assert!(initial.is_direct());
+        let _ = proxy.report_selection(&initial, ProxyOutcome::Blocked);
+
+        let pool = BrowserPool::new(
+            provider.clone(),
+            BrowserPoolOptions::new().with_proxy(Some(proxy)),
+        );
+        let promoted = pool
+            .new_page(
+                PageOptions::new()
+                    .with_session(Arc::clone(&session))
+                    .with_request(Arc::clone(&promoted_request)),
+            )
+            .await
+            .unwrap();
+        let direct = pool
+            .new_page(
+                PageOptions::new()
+                    .with_session(Arc::clone(&session))
+                    .with_request(fresh_request),
+            )
+            .await
+            .unwrap();
+        let promoted_again = pool
+            .new_page(
+                PageOptions::new()
+                    .with_session(Arc::clone(&session))
+                    .with_request(promoted_request),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(promoted.proxy_info().unwrap().url, high_proxy);
+        assert!(direct.proxy_info().is_none());
+        assert_eq!(promoted_again.proxy_info(), promoted.proxy_info());
+        {
+            let stats = stats(&provider);
+            assert_eq!(stats.launches, 2);
+            assert_eq!(stats.page_browser_ids, vec![1, 2, 1]);
+            assert_eq!(
+                stats.launch_contexts[0].0.as_deref(),
+                Some(high_proxy.as_str())
+            );
+            assert_eq!(stats.launch_contexts[1].0, None);
+        }
+
+        promoted.close().await.unwrap();
+        direct.close().await.unwrap();
+        promoted_again.close().await.unwrap();
+        pool.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn exhausted_request_proxy_selection_never_falls_back_to_direct() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new();
+        let only_proxy = url::Url::parse("http://terminal.example:8080").unwrap();
+        let proxy = ProxyConfiguration::tiered_with_options(
+            vec![vec![Some(only_proxy)]],
+            TieredProxyOptions::new().exhaustion_policy(ProxyExhaustionPolicy::MarkExhausted),
+        );
+        let session = Arc::new(Session::new(SessionConfig::default()));
+        let request = Arc::new(
+            Request::get("https://exhausted.example/path")
+                .build()
+                .unwrap(),
+        );
+        let selected = proxy
+            .select(
+                ProxyResolveContext::new()
+                    .request(&request)
+                    .session_id(session.id()),
+            )
+            .await
+            .unwrap();
+        let _ = proxy.report_selection(&selected, ProxyOutcome::Blocked);
+        let pool = BrowserPool::new(
+            provider.clone(),
+            BrowserPoolOptions::new().with_proxy(Some(proxy)),
+        );
+
+        let error = pool
+            .new_page(
+                PageOptions::new()
+                    .with_session(session)
+                    .with_request(request),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(&error, BrowserError::ProxySelection(_)));
+        assert!(error.to_string().contains("proxy selection exhausted"));
+        assert_eq!(stats(&provider).launches, 0);
         pool.shutdown().await.unwrap();
     })
     .await

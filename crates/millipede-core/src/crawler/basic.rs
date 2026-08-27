@@ -79,6 +79,8 @@ mod tests {
                 crawler: crawler_env.handle(),
                 events: crawler_env.events(),
                 overrides: Default::default(),
+                block_policy: Arc::new(crate::antibot::DefaultBlockPolicy),
+                browser_promotion_available: false,
             })
             .await
             .unwrap();

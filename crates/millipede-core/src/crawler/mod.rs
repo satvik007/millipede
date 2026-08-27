@@ -10,6 +10,7 @@ pub use builder::{CrawlerBuildError, CrawlerBuilder};
 pub use start::{IntoStartRequest, IntoStartRequests};
 
 use crate::{
+    antibot::BlockPolicy,
     autoscale::AutoscaledPool,
     config::Configuration,
     errors::CrawlError,
@@ -115,6 +116,9 @@ impl<K: CrawlerKind> Crawler<K> {
         Ok(())
     }
     /// Subscribes to terminal request snapshots.
+    ///
+    /// Subscribe before [`Self::run`] begins to guarantee receiving every terminal snapshot; the
+    /// broadcast channel does not replay snapshots completed before subscription.
     pub fn results(&self) -> ResultStream {
         self.shared.results_tx.subscribe()
     }
@@ -365,6 +369,9 @@ impl CrawlerHandle {
     }
 
     /// Subscribes to terminal request snapshots while the crawler exists.
+    ///
+    /// Subscribe before [`Crawler::run`] begins to guarantee receiving every terminal snapshot;
+    /// the broadcast channel does not replay snapshots completed before subscription.
     pub fn results(&self) -> Option<crate::events::ResultStream> {
         self.inner
             .upgrade()
@@ -465,6 +472,10 @@ pub struct RequestEnv<'a> {
     pub events: &'a EventBus,
     /// Overrides carried from the previous attempt of this request.
     pub overrides: crate::retry_strategy::AttemptOverrides,
+    /// Block-mitigation policy shared by every execution path.
+    pub block_policy: Arc<dyn BlockPolicy>,
+    /// Whether this attempt is nested inside a crawler that can promote HTTP to a browser.
+    pub browser_promotion_available: bool,
 }
 
 impl<'a> RequestEnv<'a> {
@@ -477,7 +488,15 @@ impl<'a> RequestEnv<'a> {
             crawler: self.crawler.clone(),
             events: self.events,
             overrides: self.overrides.clone(),
+            block_policy: Arc::clone(&self.block_policy),
+            browser_promotion_available: self.browser_promotion_available,
         }
+    }
+
+    /// Marks a duplicated environment as capable of browser promotion.
+    pub fn with_browser_promotion_available(mut self, available: bool) -> Self {
+        self.browser_promotion_available = available;
+        self
     }
 }
 
@@ -506,6 +525,27 @@ pub struct AttemptObservation {
     pub proxy_info: Option<crate::proxy::ProxyInfo>,
     /// Buffered response size.
     pub response_bytes: Option<usize>,
+    /// Exact session retained for composite-kind handoff after an execute failure.
+    retained_session: Option<Arc<crate::session::Session>>,
+}
+
+impl AttemptObservation {
+    /// Retains the exact attempt session for an upper-layer execution fallback.
+    ///
+    /// This does not change the public observation metadata; it prevents a composite kind from
+    /// checking out a replacement when the lower layer retired the original session while
+    /// classifying an error.
+    #[doc(hidden)]
+    pub fn with_retained_session(mut self, session: Arc<crate::session::Session>) -> Self {
+        self.retained_session = Some(session);
+        self
+    }
+
+    /// Borrows the exact session retained for a composite-kind execution fallback.
+    #[doc(hidden)]
+    pub fn retained_session(&self) -> Option<&Arc<crate::session::Session>> {
+        self.retained_session.as_ref()
+    }
 }
 
 /// The outcome supplied to per-attempt cleanup.
@@ -536,7 +576,9 @@ pub trait CrawlerKind: Send + Sync + 'static {
     /// fields. Clones must observe the same underlying resources so mutations through a handler's
     /// clone remain visible to `after_success` and `cleanup`; plain-value contexts that diverge on
     /// clone violate this contract. `Clone` is required because the handler consumes an owned
-    /// context while `after_success` and `cleanup` still need it.
+    /// context while `after_success` and `cleanup` still need it. Implementations should release
+    /// request aliases by the time `cleanup` returns so the engine can recover the owned request
+    /// without cloning it; retaining an alias remains correct but incurs one request clone.
     type Context: Send + Clone + 'static;
 
     /// Runs once before the crawler fetches any request.
@@ -564,6 +606,15 @@ pub trait CrawlerKind: Send + Sync + 'static {
     /// `RetryStrategy` metadata.
     fn observe(&self, ctx: &Self::Context) -> AttemptObservation {
         let _ = ctx;
+        AttemptObservation::default()
+    }
+
+    /// Returns metadata retained when execution fails before constructing a handler context.
+    ///
+    /// The default is empty so existing custom kinds remain source-compatible. Network kinds
+    /// should record session/proxy selection before I/O and status/body metadata after a response.
+    fn observe_error(&self, request: &Request, error: &CrawlError) -> AttemptObservation {
+        let _ = (request, error);
         AttemptObservation::default()
     }
 

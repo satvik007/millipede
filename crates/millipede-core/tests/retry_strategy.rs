@@ -15,9 +15,12 @@ struct TestContext {
     request: Arc<Request>,
 }
 
+type SeenDirectives = Arc<Mutex<Vec<(Option<ProxyKind>, Option<Duration>)>>>;
+
 #[derive(Clone, Default)]
 struct TestKind {
     overrides: Arc<Mutex<Vec<Option<String>>>>,
+    directives: SeenDirectives,
     observation: AttemptObservation,
 }
 
@@ -32,6 +35,10 @@ impl CrawlerKind for TestKind {
             .lock()
             .unwrap()
             .push(env.overrides.user_agent_profile.clone());
+        self.directives
+            .lock()
+            .unwrap()
+            .push((env.overrides.proxy_kind.clone(), env.overrides.backoff));
         Box::pin(async move {
             Ok(TestContext {
                 request: env.request,
@@ -55,6 +62,7 @@ enum Script {
     Retry,
     Backoff,
     Rotate,
+    RotateWithOverrides,
 }
 
 type SeenAttempts = Arc<Mutex<Vec<(u32, Option<StatusCode>)>>>;
@@ -80,6 +88,11 @@ impl RetryStrategy for RecordingStrategy {
             Script::Retry => RetryDirective::retry(),
             Script::Backoff => RetryDirective::retry().backoff(Duration::from_secs(5)),
             Script::Rotate => RetryDirective::retry().session_action(SessionRetryAction::Rotate),
+            Script::RotateWithOverrides => RetryDirective::retry()
+                .session_action(SessionRetryAction::Rotate)
+                .user_agent_profile("Rotated-UA/1.0")
+                .proxy_kind(ProxyKind::Custom("rotated".into()))
+                .backoff(Duration::from_secs(2)),
         }
     }
 }
@@ -282,6 +295,52 @@ async fn rotate_counts_as_session_rotation() -> Result<(), Box<dyn std::error::E
         vec![(0, None), (0, None)],
         "attempt must equal retry_count and exclude session rotations"
     );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn rotating_strategy_preserves_its_next_attempt_directives()
+-> Result<(), Box<dyn std::error::Error>> {
+    let kind = TestKind::default();
+    let user_agents = Arc::clone(&kind.overrides);
+    let directives = Arc::clone(&kind.directives);
+    let started = tokio::time::Instant::now();
+    let crawler = Crawler::builder(kind)
+        .storage_client(storage())
+        .max_session_rotations(1)
+        .retry_strategy(RecordingStrategy {
+            seen: Default::default(),
+            cap: 5,
+            script: Script::RotateWithOverrides,
+        })
+        .request_handler(|ctx: TestContext| async move {
+            if ctx.request.session_rotation_count == 0 {
+                Err(CrawlError::retry(anyhow::anyhow!("rotate")))
+            } else {
+                Ok(())
+            }
+        })
+        .build()
+        .await?;
+
+    let stats = crawler.run(["http://example.local/"]).await?;
+
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    assert_eq!(
+        *user_agents.lock().unwrap(),
+        vec![None, Some("Rotated-UA/1.0".into())]
+    );
+    assert_eq!(
+        *directives.lock().unwrap(),
+        vec![
+            (None, None),
+            (
+                Some(ProxyKind::Custom("rotated".into())),
+                Some(Duration::from_secs(2)),
+            ),
+        ]
+    );
+    assert_eq!(stats.requests_finished, 1);
     Ok(())
 }
 

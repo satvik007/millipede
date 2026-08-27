@@ -17,8 +17,8 @@ all-features = true
 workspace = true
 
 [dependencies]
-millipede-core = { path = "../millipede-core", version = "0.1.0" }
-millipede-browser = { path = "../millipede-browser", version = "0.1.0" }
+millipede-core = { path = "../millipede-core", version = "0.2.0" }
+millipede-browser = { path = "../millipede-browser", version = "0.2.0" }
 chromiumoxide = { workspace = true }
 async-trait = { workspace = true }
 futures-util = { workspace = true }

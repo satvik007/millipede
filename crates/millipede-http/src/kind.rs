@@ -1,7 +1,6 @@
 use std::{
-    collections::hash_map::DefaultHasher,
+    collections::HashMap,
     fmt,
-    hash::{Hash, Hasher},
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicUsize, Ordering},
@@ -13,56 +12,56 @@ use anyhow::anyhow;
 use futures_util::future::BoxFuture;
 use http::{HeaderValue, StatusCode, header::USER_AGENT};
 use millipede_core::{
-    antibot::{AntiBotDetector, AntiBotSignals, DefaultAntiBotDetector},
+    antibot::{
+        AntiBotDetector, AntiBotSignals, BlockAction, BlockDetection, BlockEvidence,
+        BlockExecution, BlockKind, BlockPolicyInput, DefaultAntiBotDetector, DetectionConfidence,
+    },
     crawler::{
         AttemptObservation, Crawler, CrawlerEnv, CrawlerHandle, CrawlerKind, RequestEnv,
         RequestOutcome,
     },
     enqueue::EnqueueLinker,
-    errors::CrawlError,
+    errors::{
+        AntiBotTech, BlockFailure, CrawlError, enrich_hook_block_failure, proxy_error_evidence,
+        proxy_rotation_mitigation_unavailable,
+    },
     events::CrawlerEvent,
-    http_client::{HttpClient, HttpClientError, HttpRequest, HttpResponse, HttpStatusError},
+    http_client::{
+        HttpClient, HttpClientError, HttpRequest, HttpResponse, HttpStatusError, parse_retry_after,
+    },
     proxy::{
-        ProxyBuckets, ProxyConfiguration, ProxyInfo, ProxyKind, ProxyResolveContext,
-        ProxyRouteContext, ProxyStrategy,
+        ProxyBuckets, ProxyConfiguration, ProxyFeedbackDisposition, ProxyFeedbackResult, ProxyInfo,
+        ProxyKind, ProxyOutcome, ProxyResolveContext, ProxyRouteContext, ProxySelection,
+        ProxySelectionOptions, ProxyStrategy,
     },
     request::Request,
     router::HasRequest,
     session::{Session, SessionPool, SessionPoolOptions},
+    stable::stable_fnv1a_index,
     storage::StorageHandle,
 };
 
 use crate::{CoalescingClient, ReqwestClient};
 
-/// Parses `Retry-After`, capped at ten minutes as the header-trust ceiling.
-///
-/// The core-side 429 penalty has its own separate five-minute cap.
-fn parse_retry_after(headers: &http::HeaderMap, now: time::OffsetDateTime) -> Option<Duration> {
-    const MAX_RETRY_AFTER: Duration = Duration::from_secs(600);
-
-    let value = headers
-        .get(http::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .trim();
-    if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
-        let seconds = value.parse::<u64>().unwrap_or(u64::MAX);
-        return Some(Duration::from_secs(seconds.min(MAX_RETRY_AFTER.as_secs())));
-    }
-
-    let date_value = if let Some(prefix) = value.strip_suffix(" GMT") {
-        format!("{prefix} +0000")
+fn block_feedback_disposition(action: BlockAction) -> ProxyFeedbackDisposition {
+    if matches!(action, BlockAction::RotateProxy) {
+        ProxyFeedbackDisposition::ApplyTransition
     } else {
-        value.to_owned()
-    };
-    let date =
-        time::OffsetDateTime::parse(&date_value, &time::format_description::well_known::Rfc2822)
-            .ok()?;
-    if date <= now {
-        return Some(Duration::ZERO);
+        ProxyFeedbackDisposition::RecordOnly
     }
-    let duration = Duration::try_from(date - now).ok()?;
-    Some(duration.min(MAX_RETRY_AFTER))
+}
+
+fn failure_proxy_feedback(error: &CrawlError) -> (ProxyOutcome, ProxyFeedbackDisposition) {
+    match error.block_failure() {
+        Some(failure) => (
+            ProxyOutcome::Blocked,
+            block_feedback_disposition(failure.action),
+        ),
+        None => (
+            ProxyOutcome::Abandoned,
+            ProxyFeedbackDisposition::RecordOnly,
+        ),
+    }
 }
 
 /// Per-request context produced by [`HttpKind`].
@@ -93,6 +92,64 @@ pub struct HttpContext {
     pub storage: StorageHandle,
     /// Weak handle back to the running crawler.
     pub crawler: CrawlerHandle,
+    proxy_feedback: Option<HttpProxyFeedback>,
+}
+
+#[derive(Clone)]
+struct HttpProxyFeedback {
+    proxies: Arc<ProxyBuckets>,
+    kind: ProxyKind,
+    selection: ProxySelection,
+}
+
+impl HttpContext {
+    /// Returns whether this response has an exact selection from a configured proxy policy.
+    ///
+    /// A managed direct tier returns `true` here while [`Self::proxy_info`] remains `None`.
+    pub fn has_proxy_selection(&self) -> bool {
+        self.proxy_feedback.is_some()
+    }
+
+    /// Reports the outcome for this response's exact proxy selection.
+    ///
+    /// Cloned HTTP contexts share a one-shot feedback token. Later reports return
+    /// [`ProxyFeedbackResult::Duplicate`]. Returns `None` when no proxy policy selected the
+    /// route.
+    pub fn report_proxy_outcome(&self, outcome: ProxyOutcome) -> Option<ProxyFeedbackResult> {
+        self.report_proxy_outcome_with_disposition(
+            outcome,
+            ProxyFeedbackDisposition::ApplyTransition,
+        )
+    }
+
+    /// Reports the factual outcome with explicit control over proxy tier transitions.
+    ///
+    /// Like [`Self::report_proxy_outcome`], this consumes the shared exact token once across every
+    /// cloned context.
+    pub fn report_proxy_outcome_with_disposition(
+        &self,
+        outcome: ProxyOutcome,
+        disposition: ProxyFeedbackDisposition,
+    ) -> Option<ProxyFeedbackResult> {
+        let feedback = self.proxy_feedback.as_ref()?;
+        let configuration = feedback.proxies.for_kind(&feedback.kind)?;
+        Some(configuration.report_selection_with_disposition(
+            &feedback.selection,
+            outcome,
+            disposition,
+        ))
+    }
+
+    /// Neutrally consumes this response's exact proxy feedback when an upper layer discards it.
+    ///
+    /// This releases an in-flight recovery probe without treating the completed HTTP navigation
+    /// as either a proxy success or failure.
+    pub fn abandon_proxy_selection(&self) -> Option<ProxyFeedbackResult> {
+        self.report_proxy_outcome_with_disposition(
+            ProxyOutcome::Abandoned,
+            ProxyFeedbackDisposition::RecordOnly,
+        )
+    }
 }
 
 impl HasRequest for HttpContext {
@@ -148,7 +205,7 @@ impl fmt::Debug for HttpContext {
 pub struct HttpKind {
     client: Arc<dyn HttpClient>,
     sessions: SessionMode,
-    proxies: ProxyBuckets,
+    proxies: Arc<ProxyBuckets>,
     proxy_strategy: Option<Arc<dyn ProxyStrategy>>,
     user_agents: Vec<String>,
     ua_cursor: AtomicUsize,
@@ -164,6 +221,7 @@ pub struct HttpKind {
     post_hooks: Vec<crate::nav::HttpPostNavigationHook>,
     storage: OnceLock<StorageHandle>,
     persist_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    failed_observations: Mutex<HashMap<String, AttemptObservation>>,
 }
 
 enum SessionMode {
@@ -204,13 +262,53 @@ impl HttpKind {
         }
     }
 
+    fn remember_attempt(&self, request: &Request, observation: AttemptObservation) {
+        self.failed_observations
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(request.unique_key.clone(), observation);
+    }
+
+    fn take_attempt(&self, request: &Request) -> AttemptObservation {
+        self.failed_observations
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&request.unique_key)
+            .unwrap_or_default()
+    }
+
+    /// Returns the exact session retained for a failed lower-layer attempt without consuming its
+    /// observation.
+    #[doc(hidden)]
+    pub fn retained_attempt_session(&self, request: &Request) -> Option<Arc<Session>> {
+        self.failed_observations
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(&request.unique_key)
+            .and_then(|observation| observation.retained_session().cloned())
+    }
+
+    fn report_proxy_feedback(
+        &self,
+        feedback: Option<&HttpProxyFeedback>,
+        outcome: ProxyOutcome,
+        disposition: ProxyFeedbackDisposition,
+    ) -> Option<ProxyFeedbackResult> {
+        let feedback = feedback?;
+        let configuration = feedback.proxies.for_kind(&feedback.kind)?;
+        Some(configuration.report_selection_with_disposition(
+            &feedback.selection,
+            outcome,
+            disposition,
+        ))
+    }
+
     async fn classify_status(
         &self,
         status: StatusCode,
         retry_after: Option<Duration>,
         session: Option<&Arc<Session>>,
-        proxy: Option<&ProxyConfiguration>,
-        target: &url::Url,
+        defer_session_retirement: bool,
     ) -> Result<(), CrawlError> {
         let status_error = |status: StatusCode| {
             let error = HttpStatusError::new(status);
@@ -222,12 +320,12 @@ impl HttpKind {
         let code = status.as_u16();
         if self.session_status_codes.contains(&code) {
             if let Some(session) = session {
-                session.mark_bad().await;
+                if !defer_session_retirement {
+                    session.retire().await;
+                }
+                return Err(CrawlError::session(status_error(status)));
             }
-            if let Some(proxy) = proxy {
-                proxy.report_blocked(target);
-            }
-            return Err(CrawlError::session(status_error(status)));
+            return Err(CrawlError::non_retryable(status_error(status)));
         }
         if self.retry_status_codes.contains(&code)
             || (self.retry_server_errors && status.is_server_error())
@@ -240,10 +338,12 @@ impl HttpKind {
         if let Some(session) = session {
             session.mark_good().await;
         }
-        if let Some(proxy) = proxy {
-            proxy.report_success(target);
-        }
         Ok(())
+    }
+
+    fn is_factual_block_status(&self, status: StatusCode) -> bool {
+        let code = status.as_u16();
+        self.session_status_codes.contains(&code) || matches!(code, 401 | 403 | 429)
     }
 }
 
@@ -278,7 +378,7 @@ impl Default for HttpKindBuilder {
             shared_session_pool: None,
             proxies: ProxyBuckets::default(),
             proxy_strategy: None,
-            user_agents: vec!["millipede/0.1 (+https://github.com/satvik007/millipede)".to_owned()],
+            user_agents: vec!["millipede/0.2 (+https://github.com/satvik007/millipede)".to_owned()],
             retry_status_codes: vec![408, 429],
             retry_server_errors: true,
             session_status_codes: vec![401, 403],
@@ -462,7 +562,7 @@ impl HttpKindBuilder {
         Ok(HttpKind {
             client,
             sessions,
-            proxies: self.proxies,
+            proxies: Arc::new(self.proxies),
             proxy_strategy: self.proxy_strategy,
             user_agents: self.user_agents,
             ua_cursor: AtomicUsize::new(0),
@@ -478,6 +578,7 @@ impl HttpKindBuilder {
             post_hooks: self.post_hooks,
             storage: OnceLock::new(),
             persist_task: Mutex::new(None),
+            failed_observations: Mutex::new(HashMap::new()),
         })
     }
 }
@@ -543,10 +644,17 @@ impl CrawlerKind for HttpKind {
     ) -> BoxFuture<'a, Result<Self::Context, CrawlError>> {
         Box::pin(async move {
             let session = if let Some(pool) = self.session_pool() {
-                Some(pool.session(None).await)
+                Some(pool.session(env.overrides.session_id.as_ref()).await)
             } else {
                 None
             };
+            let mut attempt_observation = AttemptObservation::default();
+            attempt_observation.session_id = session.as_ref().map(|session| session.id().clone());
+            if let Some(session) = &session {
+                attempt_observation =
+                    attempt_observation.with_retained_session(Arc::clone(session));
+            }
+            self.remember_attempt(&env.request, attempt_observation.clone());
             let attempt = env.request.retry_count;
             let kind = if let Some(kind) = env.overrides.proxy_kind.clone() {
                 kind
@@ -560,21 +668,38 @@ impl CrawlerKind for HttpKind {
                 ProxyKind::Default
             };
             let proxy_cfg = self.proxies.for_kind(&kind);
-            let resolved = if let Some(proxy_cfg) = proxy_cfg {
+            let selection = if let Some(proxy_cfg) = proxy_cfg {
                 let mut context = ProxyResolveContext::new()
                     .request(&env.request)
                     .attempt(attempt);
                 if let Some(session) = &session {
                     context = context.session_id(session.id());
                 }
-                proxy_cfg.new_proxy_info(context).await?
+                let selection = proxy_cfg
+                    .select_with_options(
+                        context,
+                        ProxySelectionOptions::new().proxy_rotation(env.overrides.proxy_rotation),
+                    )
+                    .await?;
+                if selection.is_exhausted() {
+                    let _ = proxy_cfg.report_selection(&selection, ProxyOutcome::Abandoned);
+                    return Err(CrawlError::non_retryable(anyhow!(
+                        "proxy tiers exhausted for {}",
+                        env.request.url
+                    )));
+                }
+                Some(selection)
             } else {
                 None
             };
-            let (proxy_info, proxy_url) = match resolved {
-                Some(info) => (Some(info.clone()), Some(info.url)),
-                None => (None, None),
-            };
+            let proxy_info = selection
+                .as_ref()
+                .and_then(|selection| selection.proxy_info().cloned());
+            let proxy_url = selection
+                .as_ref()
+                .and_then(|selection| selection.proxy_url().cloned());
+            attempt_observation.proxy_info = proxy_info.clone();
+            self.remember_attempt(&env.request, attempt_observation.clone());
 
             let mut http_request = HttpRequest::from_request(&env.request)
                 .timeout(self.request_timeout)
@@ -582,35 +707,53 @@ impl CrawlerKind for HttpKind {
             if let Some(session) = &session {
                 http_request = http_request.cookie_jar(session.cookie_jar().clone());
             }
-            if let Some(proxy_url) = proxy_url {
+            if let Some(proxy_url) = proxy_url.clone() {
                 http_request = http_request.proxy(proxy_url);
             }
 
             // A retry directive is an explicit per-attempt identity change and therefore wins even
             // over a User-Agent header supplied by the original request.
             if let Some(user_agent) = &env.overrides.user_agent_profile {
-                let value = HeaderValue::from_str(user_agent).map_err(|error| {
-                    CrawlError::non_retryable(HttpClientError::invalid_request(error))
-                })?;
+                let value = match HeaderValue::from_str(user_agent) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        if let (Some(proxy_cfg), Some(selection)) = (proxy_cfg, selection.as_ref())
+                        {
+                            let _ = proxy_cfg.report_selection(selection, ProxyOutcome::Abandoned);
+                        }
+                        return Err(CrawlError::non_retryable(HttpClientError::invalid_request(
+                            error,
+                        )));
+                    }
+                };
                 http_request.headers.insert(USER_AGENT, value);
-            } else if !http_request.headers.contains_key(USER_AGENT) && !self.user_agents.is_empty()
+            } else if !self.header_generator
+                && !http_request.headers.contains_key(USER_AGENT)
+                && !self.user_agents.is_empty()
             {
                 let index = if let Some(session) = &session {
-                    let mut hasher = DefaultHasher::new();
-                    session.id().as_str().as_bytes().hash(&mut hasher);
-                    hasher.finish() as usize % self.user_agents.len()
+                    stable_fnv1a_index(session.id().as_str().bytes(), self.user_agents.len())
                 } else {
                     self.ua_cursor.fetch_add(1, Ordering::Relaxed) % self.user_agents.len()
                 };
-                let value = HeaderValue::from_str(&self.user_agents[index]).map_err(|error| {
-                    CrawlError::non_retryable(HttpClientError::invalid_request(error))
-                })?;
+                let value = match HeaderValue::from_str(&self.user_agents[index]) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        if let (Some(proxy_cfg), Some(selection)) = (proxy_cfg, selection.as_ref())
+                        {
+                            let _ = proxy_cfg.report_selection(selection, ProxyOutcome::Abandoned);
+                        }
+                        return Err(CrawlError::non_retryable(HttpClientError::invalid_request(
+                            error,
+                        )));
+                    }
+                };
                 http_request.headers.insert(USER_AGENT, value);
             }
 
             if self.header_generator {
                 let token = if let Some(session) = &session {
-                    millipede_core::session::SessionToken::from(session.id())
+                    millipede_core::session::SessionToken::from(session.identity())
                 } else {
                     millipede_core::session::SessionToken::new(env.request.unique_key.clone())
                 };
@@ -618,20 +761,138 @@ impl CrawlerKind for HttpKind {
             }
 
             for hook in &self.pre_hooks {
-                hook(crate::nav::HttpPreHookCtx {
+                let result = hook(crate::nav::HttpPreHookCtx {
                     request: &env.request,
                     http_request: &mut http_request,
                     session: session.as_deref(),
                     proxy: proxy_info.as_ref(),
                 })
-                .await?;
+                .await;
+                if let Err(mut error) = result {
+                    enrich_hook_block_failure(&mut error, session.as_ref(), proxy_info.as_ref());
+                    let (outcome, disposition) = failure_proxy_feedback(&error);
+                    let feedback_result = if let (Some(proxy_cfg), Some(selection)) =
+                        (proxy_cfg, selection.as_ref())
+                    {
+                        Some(proxy_cfg.report_selection_with_disposition(
+                            selection,
+                            outcome,
+                            disposition,
+                        ))
+                    } else {
+                        None
+                    };
+                    if let Some(failure) = error.block_failure() {
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
+                            failure.mark_mitigation_exhausted();
+                        }
+                    }
+                    if error.block_failure().is_some_and(|failure| {
+                        matches!(failure.action, BlockAction::RotateIdentity)
+                    }) {
+                        if let Some(session) = &session {
+                            session.retire().await;
+                        }
+                    }
+                    return Err(error);
+                }
             }
 
-            let response = self
-                .client
-                .send(http_request)
-                .await
-                .map_err(Self::classify_client_error)?;
+            // Exact feedback is only valid for the route that produced its selection. Hooks may
+            // freely install or rewrite routes when no proxy policy is configured, but a managed
+            // selection (including a direct tier) must keep both the original URL and proxy.
+            if selection.is_some()
+                && (http_request.url != env.request.url || http_request.proxy != proxy_url)
+            {
+                if let (Some(proxy_cfg), Some(selection)) = (proxy_cfg, selection.as_ref()) {
+                    let _ = proxy_cfg.report_selection(selection, ProxyOutcome::Abandoned);
+                }
+                return Err(CrawlError::non_retryable(HttpClientError::invalid_request(
+                    anyhow!(
+                        "pre-navigation hooks cannot change the URL or proxy of a managed proxy selection"
+                    ),
+                )));
+            }
+
+            let response = match self.client.send(http_request).await {
+                Ok(response) => response,
+                Err(client_error) => {
+                    // A configured tier may intentionally select direct access before falling
+                    // back to a proxy. Keep that exact selection inside the policy path too: a
+                    // transport failure can then advance the tier without silently mutating
+                    // proxy state through the generic retry path.
+                    let proxy_transport_failure = selection.is_some()
+                        && matches!(
+                            &client_error,
+                            HttpClientError::Connect(_)
+                                | HttpClientError::Timeout(_)
+                                | HttpClientError::Io(_)
+                        );
+                    if proxy_transport_failure {
+                        let detection = BlockDetection::new(
+                            BlockKind::ProxyFailure,
+                            Some(AntiBotTech::Unknown),
+                        )
+                        .with_confidence(DetectionConfidence::Strong)
+                        .with_evidence(BlockEvidence::Custom(proxy_error_evidence(&client_error)));
+                        let mut policy_input =
+                            BlockPolicyInput::new(&env.request, &detection, BlockExecution::Http)
+                                .with_proxy_selection_available(selection.is_some())
+                                .with_browser_available(env.browser_promotion_available);
+                        if let Some(session) = &session {
+                            policy_input = policy_input.with_session_id(session.id());
+                        }
+                        if let Some(proxy_info) = &proxy_info {
+                            policy_input = policy_input.with_proxy_info(proxy_info);
+                        }
+                        let action = env.block_policy.decide(&policy_input);
+                        if matches!(action, BlockAction::RotateIdentity) {
+                            if let Some(session) = &session {
+                                session.retire().await;
+                            }
+                        }
+                        let feedback_result = if let (Some(proxy_cfg), Some(selection)) =
+                            (proxy_cfg, selection.as_ref())
+                        {
+                            Some(proxy_cfg.report_selection_with_disposition(
+                                selection,
+                                ProxyOutcome::TransportFailure,
+                                block_feedback_disposition(action),
+                            ))
+                        } else {
+                            None
+                        };
+                        let mut failure =
+                            BlockFailure::new(detection, action, BlockExecution::Http);
+                        if let Some(session) = &session {
+                            failure = failure.with_session(Arc::clone(session));
+                        }
+                        if let Some(proxy_info) = &proxy_info {
+                            failure = failure.with_proxy_info(proxy_info.clone());
+                        }
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
+                            failure.mark_mitigation_exhausted();
+                        }
+                        return Err(CrawlError::blocked(failure));
+                    }
+
+                    let error = Self::classify_client_error(client_error);
+                    if let (Some(proxy_cfg), Some(selection)) = (proxy_cfg, selection.as_ref()) {
+                        let outcome = if error.is_retryable() {
+                            ProxyOutcome::TransportFailure
+                        } else {
+                            ProxyOutcome::Abandoned
+                        };
+                        let _ = proxy_cfg.report_selection(selection, outcome);
+                    }
+                    return Err(error);
+                }
+            };
+            attempt_observation.status = Some(response.status);
+            attempt_observation.loaded_url = Some(response.url.clone());
+            attempt_observation.response_bytes = Some(response.body.len());
+            self.remember_attempt(&env.request, attempt_observation);
+            let retry_after = parse_retry_after(&response.headers, time::OffsetDateTime::now_utc());
             if let Some(detector) = &self.detect_anti_bot {
                 let signals = AntiBotSignals::new(
                     response.status,
@@ -639,38 +900,129 @@ impl CrawlerKind for HttpKind {
                     &response.body,
                     &response.url,
                 );
-                if let Some(tech) = detector.detect(&signals) {
+                if let Some(detection) = detector.classify(&signals) {
+                    let mut policy_input =
+                        BlockPolicyInput::new(&env.request, &detection, BlockExecution::Http)
+                            .with_proxy_selection_available(selection.is_some())
+                            .with_status(response.status)
+                            .with_response_bytes(response.body.len())
+                            .with_browser_available(env.browser_promotion_available);
                     if let Some(session) = &session {
-                        session.mark_bad().await;
+                        policy_input = policy_input.with_session_id(session.id());
                     }
-                    return Err(CrawlError::AntiBotDetected {
-                        tech,
-                        source: anyhow!("response body matched a known anti-bot challenge marker"),
-                    });
+                    if let Some(proxy_info) = &proxy_info {
+                        policy_input = policy_input.with_proxy_info(proxy_info);
+                    }
+                    if let Some(retry_after) = retry_after {
+                        policy_input = policy_input.with_retry_after(retry_after);
+                    }
+                    let action = env.block_policy.decide(&policy_input);
+                    if matches!(action, BlockAction::RotateIdentity) {
+                        if let Some(session) = &session {
+                            session.retire().await;
+                        }
+                    }
+                    let feedback_result = if let (Some(proxy_cfg), Some(selection)) =
+                        (proxy_cfg, selection.as_ref())
+                    {
+                        Some(proxy_cfg.report_selection_with_disposition(
+                            selection,
+                            ProxyOutcome::Blocked,
+                            block_feedback_disposition(action),
+                        ))
+                    } else {
+                        None
+                    };
+                    let mut failure = BlockFailure::new(detection, action, BlockExecution::Http)
+                        .with_status(response.status)
+                        .with_response_bytes(response.body.len());
+                    if let Some(session) = &session {
+                        failure = failure.with_session(Arc::clone(session));
+                    }
+                    if let Some(proxy_info) = &proxy_info {
+                        failure = failure.with_proxy_info(proxy_info.clone());
+                    }
+                    if let Some(retry_after) = retry_after {
+                        failure = failure.with_retry_after(retry_after);
+                    }
+                    if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
+                        failure.mark_mitigation_exhausted();
+                    }
+                    return Err(CrawlError::blocked(failure));
                 }
             }
             for hook in &self.post_hooks {
-                hook(crate::nav::HttpPostHookCtx {
+                let result = hook(crate::nav::HttpPostHookCtx {
                     request: &env.request,
                     response: &response,
                     session: session.as_deref(),
                     proxy: proxy_info.as_ref(),
                 })
-                .await?;
+                .await;
+                if let Err(mut error) = result {
+                    enrich_hook_block_failure(&mut error, session.as_ref(), proxy_info.as_ref());
+                    let (outcome, disposition) = failure_proxy_feedback(&error);
+                    let feedback_result = if let (Some(proxy_cfg), Some(selection)) =
+                        (proxy_cfg, selection.as_ref())
+                    {
+                        Some(proxy_cfg.report_selection_with_disposition(
+                            selection,
+                            outcome,
+                            disposition,
+                        ))
+                    } else {
+                        None
+                    };
+                    if let Some(failure) = error.block_failure() {
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
+                            failure.mark_mitigation_exhausted();
+                        }
+                    }
+                    if error.block_failure().is_some_and(|failure| {
+                        matches!(failure.action, BlockAction::RotateIdentity)
+                    }) {
+                        if let Some(session) = &session {
+                            session.retire().await;
+                        }
+                    }
+                    return Err(error);
+                }
             }
-            let retry_after = parse_retry_after(&response.headers, time::OffsetDateTime::now_utc());
-            self.classify_status(
-                response.status,
-                retry_after,
-                session.as_ref(),
-                proxy_cfg,
-                &env.request.url,
-            )
-            .await?;
-            let storage =
-                self.storage.get().cloned().ok_or_else(|| {
-                    CrawlError::critical(anyhow!("HttpKind::execute before start"))
-                })?;
+            if let Err(error) = self
+                .classify_status(
+                    response.status,
+                    retry_after,
+                    session.as_ref(),
+                    env.browser_promotion_available,
+                )
+                .await
+            {
+                if let (Some(proxy_cfg), Some(selection)) = (proxy_cfg, selection.as_ref()) {
+                    if self.is_factual_block_status(response.status) {
+                        let _ = proxy_cfg.report_selection_with_disposition(
+                            selection,
+                            ProxyOutcome::Blocked,
+                            ProxyFeedbackDisposition::RecordOnly,
+                        );
+                    } else {
+                        let _ = proxy_cfg.report_selection(selection, ProxyOutcome::Abandoned);
+                    }
+                }
+                return Err(error);
+            }
+            let Some(storage) = self.storage.get().cloned() else {
+                if let (Some(proxy_cfg), Some(selection)) = (proxy_cfg, selection.as_ref()) {
+                    let _ = proxy_cfg.report_selection(selection, ProxyOutcome::Abandoned);
+                }
+                return Err(CrawlError::critical(anyhow!(
+                    "HttpKind::execute before start"
+                )));
+            };
+            let proxy_feedback = selection.map(|selection| HttpProxyFeedback {
+                proxies: Arc::clone(&self.proxies),
+                kind,
+                selection,
+            });
             Ok(HttpContext {
                 request: env.request.clone(),
                 response: Arc::new(response),
@@ -679,11 +1031,13 @@ impl CrawlerKind for HttpKind {
                 enqueue: EnqueueLinker::new(env.crawler.clone(), &env.request),
                 storage,
                 crawler: env.crawler,
+                proxy_feedback,
             })
         })
     }
 
     fn observe(&self, ctx: &Self::Context) -> AttemptObservation {
+        let _ = self.take_attempt(&ctx.request);
         let mut observation = AttemptObservation::default();
         observation.status = Some(ctx.response.status);
         observation.loaded_url = Some(ctx.response.url.clone());
@@ -693,40 +1047,70 @@ impl CrawlerKind for HttpKind {
         observation
     }
 
+    fn observe_error(&self, request: &Request, _error: &CrawlError) -> AttemptObservation {
+        self.take_attempt(request)
+    }
+
     fn cleanup(
         &self,
         outcome: RequestOutcome<Self::Context>,
     ) -> BoxFuture<'_, Result<(), CrawlError>> {
         Box::pin(async move {
-            if let RequestOutcome::HandlerFailed { ctx, error } = outcome {
-                if error.rotates_session() {
-                    if let Some(session) = &ctx.session {
-                        session.mark_bad().await;
-                    }
-                }
-                if self.snapshot_errors {
-                    let snapshotter = millipede_core::snapshot::ErrorSnapshotter::new(
-                        ctx.storage.key_value_store().clone(),
+            match outcome {
+                RequestOutcome::Handled(ctx) => {
+                    let _ = self.report_proxy_feedback(
+                        ctx.proxy_feedback.as_ref(),
+                        ProxyOutcome::Success,
+                        ProxyFeedbackDisposition::ApplyTransition,
                     );
-                    let content_type = ctx
-                        .response
-                        .headers
-                        .get(http::header::CONTENT_TYPE)
-                        .and_then(|value| value.to_str().ok())
-                        .unwrap_or("application/octet-stream")
-                        .to_owned();
-                    if let Err(snapshot_error) = snapshotter
-                        .capture(
-                            &ctx.request,
-                            "body",
-                            ctx.response.body.clone(),
-                            &content_type,
-                        )
-                        .await
-                    {
-                        tracing::warn!(%snapshot_error, "error snapshot capture failed");
+                }
+                RequestOutcome::HandlerFailed { ctx, error } => {
+                    let (proxy_outcome, disposition) = failure_proxy_feedback(&error);
+                    let feedback_result = self.report_proxy_feedback(
+                        ctx.proxy_feedback.as_ref(),
+                        proxy_outcome,
+                        disposition,
+                    );
+                    if let Some(failure) = error.block_failure() {
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
+                            failure.mark_mitigation_exhausted();
+                        }
+                    }
+
+                    if let Some(session) = &ctx.session {
+                        if error.block_failure().is_some_and(|failure| {
+                            matches!(failure.action, BlockAction::RotateIdentity)
+                        }) {
+                            session.retire().await;
+                        } else if error.rotates_session() {
+                            session.mark_bad().await;
+                        }
+                    }
+                    if self.snapshot_errors {
+                        let snapshotter = millipede_core::snapshot::ErrorSnapshotter::new(
+                            ctx.storage.key_value_store().clone(),
+                        );
+                        let content_type = ctx
+                            .response
+                            .headers
+                            .get(http::header::CONTENT_TYPE)
+                            .and_then(|value| value.to_str().ok())
+                            .unwrap_or("application/octet-stream")
+                            .to_owned();
+                        if let Err(snapshot_error) = snapshotter
+                            .capture(
+                                &ctx.request,
+                                "body",
+                                ctx.response.body.clone(),
+                                &content_type,
+                            )
+                            .await
+                        {
+                            tracing::warn!(%snapshot_error, "error snapshot capture failed");
+                        }
                     }
                 }
+                RequestOutcome::ExecuteFailed { .. } => {}
             }
             Ok(())
         })
@@ -756,6 +1140,11 @@ impl CrawlerKind for HttpKind {
 mod tests {
     use super::*;
 
+    #[test]
+    fn sticky_user_agent_hash_is_a_stable_cross_platform_contract() {
+        assert_eq!(stable_fnv1a_index("session-A".bytes(), 17), 16);
+    }
+
     #[tokio::test]
     async fn only_success_and_redirection_statuses_are_successful() {
         let kind = HttpKind::builder()
@@ -764,22 +1153,20 @@ mod tests {
             .retry_server_errors(false)
             .build()
             .expect("default HTTP client must build");
-        let target = url::Url::parse("https://example.com/").expect("test URL must parse");
-
         for status in [
             StatusCode::CONTINUE,
             StatusCode::INTERNAL_SERVER_ERROR,
             StatusCode::from_u16(700).expect("nonstandard status must parse"),
         ] {
             let error = kind
-                .classify_status(status, None, None, None, &target)
+                .classify_status(status, None, None, false)
                 .await
                 .expect_err("non-2xx/3xx status must fail");
             assert!(matches!(error, CrawlError::NonRetryable(_)));
         }
 
         for status in [StatusCode::OK, StatusCode::FOUND] {
-            kind.classify_status(status, None, None, None, &target)
+            kind.classify_status(status, None, None, false)
                 .await
                 .expect("2xx/3xx status must succeed");
         }

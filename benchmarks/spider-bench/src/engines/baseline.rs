@@ -83,7 +83,9 @@ pub async fn run(
     let expected = spec.expected.pages;
     let count = accum.count.load(Ordering::Acquire);
     if count != expected {
-        errors.push(format!("baseline fetched {count} pages != expected {expected}"));
+        errors.push(format!(
+            "baseline fetched {count} pages != expected {expected}"
+        ));
     }
     // All workers joined, so the snapshot is final.
     Ok(accum.snapshot(errors))

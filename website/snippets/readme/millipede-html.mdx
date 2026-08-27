@@ -4,14 +4,17 @@
 use std::sync::Arc;
 
 use millipede_core::prelude::Crawler;
-use millipede_html::{HtmlContext, HtmlCrawler, HtmlKind};
+use millipede_html::{HtmlContext, HtmlCrawler, HtmlKind, HtmlProcessingMode};
 use millipede_storage_memory::MemoryStorageClient;
 
 millipede_html::selectors! {
     title_selector = "title";
 }
 
-let crawler: HtmlCrawler = Crawler::builder(HtmlKind::new()?)
+let kind = HtmlKind::builder()
+    .processing_mode(HtmlProcessingMode::Adaptive)
+    .build()?;
+let crawler: HtmlCrawler = Crawler::builder(kind)
     .storage_client(Arc::new(MemoryStorageClient::new()))
     .request_handler(|ctx: HtmlContext| async move {
         if let Some(title) = ctx

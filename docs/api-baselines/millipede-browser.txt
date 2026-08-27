@@ -1,4 +1,5 @@
 pub mod millipede_browser
+pub use millipede_browser::BrowserProfileInputs
 pub mod millipede_browser::detect
 #[non_exhaustive] pub enum millipede_browser::detect::PromotionReason
 pub millipede_browser::detect::PromotionReason::Custom(alloc::string::String)
@@ -79,6 +80,7 @@ pub millipede_browser::error::BrowserError::NavigationTimeout::url: url::Url
 pub millipede_browser::error::BrowserError::PageClosed
 pub millipede_browser::error::BrowserError::PageCreate(anyhow::Error)
 pub millipede_browser::error::BrowserError::Protocol(anyhow::Error)
+pub millipede_browser::error::BrowserError::ProxySelection(alloc::boxed::Box<millipede_core::errors::CrawlError>)
 pub millipede_browser::error::BrowserError::Shutdown
 pub millipede_browser::error::BrowserError::WaitTimeout
 pub millipede_browser::error::BrowserError::WaitTimeout::timeout: core::time::Duration
@@ -98,8 +100,8 @@ impl core::marker::Send for millipede_browser::error::BrowserError
 impl core::marker::Sync for millipede_browser::error::BrowserError
 impl core::marker::Unpin for millipede_browser::error::BrowserError
 impl core::marker::UnsafeUnpin for millipede_browser::error::BrowserError
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_browser::error::BrowserError
-impl core::panic::unwind_safe::UnwindSafe for millipede_browser::error::BrowserError
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_browser::error::BrowserError
+impl !core::panic::unwind_safe::UnwindSafe for millipede_browser::error::BrowserError
 pub mod millipede_browser::hooks
 pub struct millipede_browser::hooks::BrowserHooks
 pub millipede_browser::hooks::BrowserHooks::post_page_close: alloc::vec::Vec<millipede_browser::hooks::PageClosedHook>
@@ -166,6 +168,7 @@ pub type millipede_browser::kind::BrowserKind<P>::Context = millipede_browser::k
 pub fn millipede_browser::kind::BrowserKind<P>::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_browser::kind::BrowserKind<P>::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_browser::kind::BrowserKind<P>::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl<P> !core::marker::Freeze for millipede_browser::kind::BrowserKind<P>
@@ -178,6 +181,8 @@ impl<P> !core::panic::unwind_safe::UnwindSafe for millipede_browser::kind::Brows
 pub struct millipede_browser::kind::BrowserKindBuilder<P: millipede_browser::provider::BrowserProvider>
 impl<P: millipede_browser::provider::BrowserProvider> millipede_browser::kind::BrowserKindBuilder<P>
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::build(self) -> core::result::Result<millipede_browser::kind::BrowserKind<P>, millipede_core::http_client::HttpClientError>
+pub fn millipede_browser::kind::BrowserKindBuilder<P>::detect_anti_bot(self, alloc::sync::Arc<dyn millipede_core::antibot::AntiBotDetector>) -> Self
+pub fn millipede_browser::kind::BrowserKindBuilder<P>::detect_anti_bot_default(self) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::disable_sessions(self) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::hooks(self, millipede_browser::hooks::BrowserHooks) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::http_client(self, alloc::sync::Arc<dyn millipede_core::http_client::HttpClient>) -> Self
@@ -312,10 +317,16 @@ impl core::panic::unwind_safe::RefUnwindSafe for millipede_browser::page::PageId
 impl core::panic::unwind_safe::UnwindSafe for millipede_browser::page::PageId
 #[non_exhaustive] pub struct millipede_browser::page::PageOptions
 pub millipede_browser::page::PageOptions::extra_headers: http::header::map::HeaderMap
+pub millipede_browser::page::PageOptions::identity_profile: core::option::Option<millipede_fingerprint::identity_profile::IdentityProfile>
+pub millipede_browser::page::PageOptions::proxy_rotation: u32
+pub millipede_browser::page::PageOptions::request: core::option::Option<alloc::sync::Arc<millipede_core::request::Request>>
 pub millipede_browser::page::PageOptions::session: core::option::Option<alloc::sync::Arc<millipede_core::session::Session>>
 impl millipede_browser::page::PageOptions
 pub fn millipede_browser::page::PageOptions::new() -> Self
 pub fn millipede_browser::page::PageOptions::with_extra_headers(self, http::header::map::HeaderMap) -> Self
+pub fn millipede_browser::page::PageOptions::with_identity_profile(self, millipede_fingerprint::identity_profile::IdentityProfile) -> Self
+pub fn millipede_browser::page::PageOptions::with_proxy_rotation(self, u32) -> Self
+pub fn millipede_browser::page::PageOptions::with_request(self, alloc::sync::Arc<millipede_core::request::Request>) -> Self
 pub fn millipede_browser::page::PageOptions::with_session(self, alloc::sync::Arc<millipede_core::session::Session>) -> Self
 impl core::clone::Clone for millipede_browser::page::PageOptions
 pub fn millipede_browser::page::PageOptions::clone(&self) -> millipede_browser::page::PageOptions
@@ -346,6 +357,7 @@ impl core::marker::UnsafeUnpin for millipede_browser::page::ScreenshotOptions
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_browser::page::ScreenshotOptions
 impl core::panic::unwind_safe::UnwindSafe for millipede_browser::page::ScreenshotOptions
 pub trait millipede_browser::page::BrowserPage: core::marker::Send + core::marker::Sync + 'static
+pub fn millipede_browser::page::BrowserPage::apply_identity_profile<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 millipede_fingerprint::identity_profile::BrowserProfileInputs) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub fn millipede_browser::page::BrowserPage::click<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub fn millipede_browser::page::BrowserPage::content<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::string::String, millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn millipede_browser::page::BrowserPage::cookies<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<millipede_core::cookies::Cookie>, millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
@@ -403,8 +415,11 @@ impl<L> !core::panic::unwind_safe::UnwindSafe for millipede_browser::pool::Brows
 pub struct millipede_browser::pool::PageHandle
 impl millipede_browser::pool::PageHandle
 pub async fn millipede_browser::pool::PageHandle::close(&self) -> core::result::Result<(), millipede_browser::error::BrowserError>
+pub fn millipede_browser::pool::PageHandle::has_proxy_selection(&self) -> bool
 pub fn millipede_browser::pool::PageHandle::id(&self) -> millipede_browser::page::PageId
 pub fn millipede_browser::pool::PageHandle::proxy_info(&self) -> core::option::Option<&millipede_core::proxy::ProxyInfo>
+pub fn millipede_browser::pool::PageHandle::report_proxy_outcome(&self, millipede_core::proxy::ProxyOutcome) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_browser::pool::PageHandle::report_proxy_outcome_with_disposition(&self, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
 impl core::clone::Clone for millipede_browser::pool::PageHandle
 pub fn millipede_browser::pool::PageHandle::clone(&self) -> millipede_browser::pool::PageHandle
 impl core::fmt::Debug for millipede_browser::pool::PageHandle
@@ -420,6 +435,7 @@ impl core::marker::UnsafeUnpin for millipede_browser::pool::PageHandle
 impl !core::panic::unwind_safe::RefUnwindSafe for millipede_browser::pool::PageHandle
 impl !core::panic::unwind_safe::UnwindSafe for millipede_browser::pool::PageHandle
 pub mod millipede_browser::prelude
+pub use millipede_browser::prelude::BrowserProfileInputs
 #[non_exhaustive] pub enum millipede_browser::prelude::BrowserError
 pub millipede_browser::prelude::BrowserError::BrowserNotFound
 pub millipede_browser::prelude::BrowserError::BrowserNotFound::hint: alloc::string::String
@@ -435,6 +451,7 @@ pub millipede_browser::prelude::BrowserError::NavigationTimeout::url: url::Url
 pub millipede_browser::prelude::BrowserError::PageClosed
 pub millipede_browser::prelude::BrowserError::PageCreate(anyhow::Error)
 pub millipede_browser::prelude::BrowserError::Protocol(anyhow::Error)
+pub millipede_browser::prelude::BrowserError::ProxySelection(alloc::boxed::Box<millipede_core::errors::CrawlError>)
 pub millipede_browser::prelude::BrowserError::Shutdown
 pub millipede_browser::prelude::BrowserError::WaitTimeout
 pub millipede_browser::prelude::BrowserError::WaitTimeout::timeout: core::time::Duration
@@ -454,8 +471,8 @@ impl core::marker::Send for millipede_browser::error::BrowserError
 impl core::marker::Sync for millipede_browser::error::BrowserError
 impl core::marker::Unpin for millipede_browser::error::BrowserError
 impl core::marker::UnsafeUnpin for millipede_browser::error::BrowserError
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_browser::error::BrowserError
-impl core::panic::unwind_safe::UnwindSafe for millipede_browser::error::BrowserError
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_browser::error::BrowserError
+impl !core::panic::unwind_safe::UnwindSafe for millipede_browser::error::BrowserError
 #[non_exhaustive] pub enum millipede_browser::prelude::PromotionReason
 pub millipede_browser::prelude::PromotionReason::Custom(alloc::string::String)
 pub millipede_browser::prelude::PromotionReason::EmptyBodyLikelyJs
@@ -583,6 +600,7 @@ pub type millipede_browser::kind::BrowserKind<P>::Context = millipede_browser::k
 pub fn millipede_browser::kind::BrowserKind<P>::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_browser::kind::BrowserKind<P>::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_browser::kind::BrowserKind<P>::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl<P> !core::marker::Freeze for millipede_browser::kind::BrowserKind<P>
@@ -595,6 +613,8 @@ impl<P> !core::panic::unwind_safe::UnwindSafe for millipede_browser::kind::Brows
 pub struct millipede_browser::prelude::BrowserKindBuilder<P: millipede_browser::provider::BrowserProvider>
 impl<P: millipede_browser::provider::BrowserProvider> millipede_browser::kind::BrowserKindBuilder<P>
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::build(self) -> core::result::Result<millipede_browser::kind::BrowserKind<P>, millipede_core::http_client::HttpClientError>
+pub fn millipede_browser::kind::BrowserKindBuilder<P>::detect_anti_bot(self, alloc::sync::Arc<dyn millipede_core::antibot::AntiBotDetector>) -> Self
+pub fn millipede_browser::kind::BrowserKindBuilder<P>::detect_anti_bot_default(self) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::disable_sessions(self) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::hooks(self, millipede_browser::hooks::BrowserHooks) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::http_client(self, alloc::sync::Arc<dyn millipede_core::http_client::HttpClient>) -> Self
@@ -783,8 +803,11 @@ impl core::panic::unwind_safe::UnwindSafe for millipede_browser::provider::Launc
 pub struct millipede_browser::prelude::PageHandle
 impl millipede_browser::pool::PageHandle
 pub async fn millipede_browser::pool::PageHandle::close(&self) -> core::result::Result<(), millipede_browser::error::BrowserError>
+pub fn millipede_browser::pool::PageHandle::has_proxy_selection(&self) -> bool
 pub fn millipede_browser::pool::PageHandle::id(&self) -> millipede_browser::page::PageId
 pub fn millipede_browser::pool::PageHandle::proxy_info(&self) -> core::option::Option<&millipede_core::proxy::ProxyInfo>
+pub fn millipede_browser::pool::PageHandle::report_proxy_outcome(&self, millipede_core::proxy::ProxyOutcome) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_browser::pool::PageHandle::report_proxy_outcome_with_disposition(&self, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
 impl core::clone::Clone for millipede_browser::pool::PageHandle
 pub fn millipede_browser::pool::PageHandle::clone(&self) -> millipede_browser::pool::PageHandle
 impl core::fmt::Debug for millipede_browser::pool::PageHandle
@@ -822,10 +845,16 @@ impl core::panic::unwind_safe::RefUnwindSafe for millipede_browser::page::PageId
 impl core::panic::unwind_safe::UnwindSafe for millipede_browser::page::PageId
 #[non_exhaustive] pub struct millipede_browser::prelude::PageOptions
 pub millipede_browser::prelude::PageOptions::extra_headers: http::header::map::HeaderMap
+pub millipede_browser::prelude::PageOptions::identity_profile: core::option::Option<millipede_fingerprint::identity_profile::IdentityProfile>
+pub millipede_browser::prelude::PageOptions::proxy_rotation: u32
+pub millipede_browser::prelude::PageOptions::request: core::option::Option<alloc::sync::Arc<millipede_core::request::Request>>
 pub millipede_browser::prelude::PageOptions::session: core::option::Option<alloc::sync::Arc<millipede_core::session::Session>>
 impl millipede_browser::page::PageOptions
 pub fn millipede_browser::page::PageOptions::new() -> Self
 pub fn millipede_browser::page::PageOptions::with_extra_headers(self, http::header::map::HeaderMap) -> Self
+pub fn millipede_browser::page::PageOptions::with_identity_profile(self, millipede_fingerprint::identity_profile::IdentityProfile) -> Self
+pub fn millipede_browser::page::PageOptions::with_proxy_rotation(self, u32) -> Self
+pub fn millipede_browser::page::PageOptions::with_request(self, alloc::sync::Arc<millipede_core::request::Request>) -> Self
 pub fn millipede_browser::page::PageOptions::with_session(self, alloc::sync::Arc<millipede_core::session::Session>) -> Self
 impl core::clone::Clone for millipede_browser::page::PageOptions
 pub fn millipede_browser::page::PageOptions::clone(&self) -> millipede_browser::page::PageOptions
@@ -864,6 +893,7 @@ pub fn millipede_browser::smart::SmartKind<P>::after_success<'a>(&'a self, &'a m
 pub fn millipede_browser::smart::SmartKind<P>::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_browser::smart::SmartKind<P>::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_browser::smart::SmartKind<P>::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl<P> !core::marker::Freeze for millipede_browser::smart::SmartKind<P>
@@ -877,6 +907,8 @@ pub struct millipede_browser::prelude::SmartKindBuilder<P: millipede_browser::pr
 impl<P: millipede_browser::provider::BrowserProvider> millipede_browser::smart::SmartKindBuilder<P>
 pub fn millipede_browser::smart::SmartKindBuilder<P>::browser_kind(self, millipede_browser::kind::BrowserKindBuilder<P>) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::build(self) -> core::result::Result<millipede_browser::smart::SmartKind<P>, millipede_core::http_client::HttpClientError>
+pub fn millipede_browser::smart::SmartKindBuilder<P>::detect_anti_bot(self, alloc::sync::Arc<dyn millipede_core::antibot::AntiBotDetector>) -> Self
+pub fn millipede_browser::smart::SmartKindBuilder<P>::detect_anti_bot_default(self) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::detector<D: millipede_browser::detect::BrowserPromotionDetector>(self, D) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::disable_sessions(self) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::html_kind(self, millipede_html::kind::HtmlKindBuilder) -> Self
@@ -891,6 +923,7 @@ impl<P> core::marker::UnsafeUnpin for millipede_browser::smart::SmartKindBuilder
 impl<P> !core::panic::unwind_safe::RefUnwindSafe for millipede_browser::smart::SmartKindBuilder<P>
 impl<P> !core::panic::unwind_safe::UnwindSafe for millipede_browser::smart::SmartKindBuilder<P>
 pub trait millipede_browser::prelude::BrowserPage: core::marker::Send + core::marker::Sync + 'static
+pub fn millipede_browser::prelude::BrowserPage::apply_identity_profile<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 millipede_fingerprint::identity_profile::BrowserProfileInputs) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub fn millipede_browser::prelude::BrowserPage::click<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub fn millipede_browser::prelude::BrowserPage::content<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::string::String, millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn millipede_browser::prelude::BrowserPage::cookies<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<millipede_core::cookies::Cookie>, millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
@@ -984,6 +1017,7 @@ pub fn millipede_browser::smart::SmartKind<P>::after_success<'a>(&'a self, &'a m
 pub fn millipede_browser::smart::SmartKind<P>::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_browser::smart::SmartKind<P>::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_browser::smart::SmartKind<P>::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl<P> !core::marker::Freeze for millipede_browser::smart::SmartKind<P>
@@ -997,6 +1031,8 @@ pub struct millipede_browser::smart::SmartKindBuilder<P: millipede_browser::prov
 impl<P: millipede_browser::provider::BrowserProvider> millipede_browser::smart::SmartKindBuilder<P>
 pub fn millipede_browser::smart::SmartKindBuilder<P>::browser_kind(self, millipede_browser::kind::BrowserKindBuilder<P>) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::build(self) -> core::result::Result<millipede_browser::smart::SmartKind<P>, millipede_core::http_client::HttpClientError>
+pub fn millipede_browser::smart::SmartKindBuilder<P>::detect_anti_bot(self, alloc::sync::Arc<dyn millipede_core::antibot::AntiBotDetector>) -> Self
+pub fn millipede_browser::smart::SmartKindBuilder<P>::detect_anti_bot_default(self) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::detector<D: millipede_browser::detect::BrowserPromotionDetector>(self, D) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::disable_sessions(self) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::html_kind(self, millipede_html::kind::HtmlKindBuilder) -> Self
@@ -1026,6 +1062,7 @@ pub millipede_browser::BrowserError::NavigationTimeout::url: url::Url
 pub millipede_browser::BrowserError::PageClosed
 pub millipede_browser::BrowserError::PageCreate(anyhow::Error)
 pub millipede_browser::BrowserError::Protocol(anyhow::Error)
+pub millipede_browser::BrowserError::ProxySelection(alloc::boxed::Box<millipede_core::errors::CrawlError>)
 pub millipede_browser::BrowserError::Shutdown
 pub millipede_browser::BrowserError::WaitTimeout
 pub millipede_browser::BrowserError::WaitTimeout::timeout: core::time::Duration
@@ -1045,8 +1082,8 @@ impl core::marker::Send for millipede_browser::error::BrowserError
 impl core::marker::Sync for millipede_browser::error::BrowserError
 impl core::marker::Unpin for millipede_browser::error::BrowserError
 impl core::marker::UnsafeUnpin for millipede_browser::error::BrowserError
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_browser::error::BrowserError
-impl core::panic::unwind_safe::UnwindSafe for millipede_browser::error::BrowserError
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_browser::error::BrowserError
+impl !core::panic::unwind_safe::UnwindSafe for millipede_browser::error::BrowserError
 #[non_exhaustive] pub enum millipede_browser::PromotionReason
 pub millipede_browser::PromotionReason::Custom(alloc::string::String)
 pub millipede_browser::PromotionReason::EmptyBodyLikelyJs
@@ -1174,6 +1211,7 @@ pub type millipede_browser::kind::BrowserKind<P>::Context = millipede_browser::k
 pub fn millipede_browser::kind::BrowserKind<P>::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_browser::kind::BrowserKind<P>::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_browser::kind::BrowserKind<P>::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::kind::BrowserKind<P>::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl<P> !core::marker::Freeze for millipede_browser::kind::BrowserKind<P>
@@ -1186,6 +1224,8 @@ impl<P> !core::panic::unwind_safe::UnwindSafe for millipede_browser::kind::Brows
 pub struct millipede_browser::BrowserKindBuilder<P: millipede_browser::provider::BrowserProvider>
 impl<P: millipede_browser::provider::BrowserProvider> millipede_browser::kind::BrowserKindBuilder<P>
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::build(self) -> core::result::Result<millipede_browser::kind::BrowserKind<P>, millipede_core::http_client::HttpClientError>
+pub fn millipede_browser::kind::BrowserKindBuilder<P>::detect_anti_bot(self, alloc::sync::Arc<dyn millipede_core::antibot::AntiBotDetector>) -> Self
+pub fn millipede_browser::kind::BrowserKindBuilder<P>::detect_anti_bot_default(self) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::disable_sessions(self) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::hooks(self, millipede_browser::hooks::BrowserHooks) -> Self
 pub fn millipede_browser::kind::BrowserKindBuilder<P>::http_client(self, alloc::sync::Arc<dyn millipede_core::http_client::HttpClient>) -> Self
@@ -1374,8 +1414,11 @@ impl core::panic::unwind_safe::UnwindSafe for millipede_browser::provider::Launc
 pub struct millipede_browser::PageHandle
 impl millipede_browser::pool::PageHandle
 pub async fn millipede_browser::pool::PageHandle::close(&self) -> core::result::Result<(), millipede_browser::error::BrowserError>
+pub fn millipede_browser::pool::PageHandle::has_proxy_selection(&self) -> bool
 pub fn millipede_browser::pool::PageHandle::id(&self) -> millipede_browser::page::PageId
 pub fn millipede_browser::pool::PageHandle::proxy_info(&self) -> core::option::Option<&millipede_core::proxy::ProxyInfo>
+pub fn millipede_browser::pool::PageHandle::report_proxy_outcome(&self, millipede_core::proxy::ProxyOutcome) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_browser::pool::PageHandle::report_proxy_outcome_with_disposition(&self, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
 impl core::clone::Clone for millipede_browser::pool::PageHandle
 pub fn millipede_browser::pool::PageHandle::clone(&self) -> millipede_browser::pool::PageHandle
 impl core::fmt::Debug for millipede_browser::pool::PageHandle
@@ -1413,10 +1456,16 @@ impl core::panic::unwind_safe::RefUnwindSafe for millipede_browser::page::PageId
 impl core::panic::unwind_safe::UnwindSafe for millipede_browser::page::PageId
 #[non_exhaustive] pub struct millipede_browser::PageOptions
 pub millipede_browser::PageOptions::extra_headers: http::header::map::HeaderMap
+pub millipede_browser::PageOptions::identity_profile: core::option::Option<millipede_fingerprint::identity_profile::IdentityProfile>
+pub millipede_browser::PageOptions::proxy_rotation: u32
+pub millipede_browser::PageOptions::request: core::option::Option<alloc::sync::Arc<millipede_core::request::Request>>
 pub millipede_browser::PageOptions::session: core::option::Option<alloc::sync::Arc<millipede_core::session::Session>>
 impl millipede_browser::page::PageOptions
 pub fn millipede_browser::page::PageOptions::new() -> Self
 pub fn millipede_browser::page::PageOptions::with_extra_headers(self, http::header::map::HeaderMap) -> Self
+pub fn millipede_browser::page::PageOptions::with_identity_profile(self, millipede_fingerprint::identity_profile::IdentityProfile) -> Self
+pub fn millipede_browser::page::PageOptions::with_proxy_rotation(self, u32) -> Self
+pub fn millipede_browser::page::PageOptions::with_request(self, alloc::sync::Arc<millipede_core::request::Request>) -> Self
 pub fn millipede_browser::page::PageOptions::with_session(self, alloc::sync::Arc<millipede_core::session::Session>) -> Self
 impl core::clone::Clone for millipede_browser::page::PageOptions
 pub fn millipede_browser::page::PageOptions::clone(&self) -> millipede_browser::page::PageOptions
@@ -1455,6 +1504,7 @@ pub fn millipede_browser::smart::SmartKind<P>::after_success<'a>(&'a self, &'a m
 pub fn millipede_browser::smart::SmartKind<P>::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_browser::smart::SmartKind<P>::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_browser::smart::SmartKind<P>::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_browser::smart::SmartKind<P>::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl<P> !core::marker::Freeze for millipede_browser::smart::SmartKind<P>
@@ -1468,6 +1518,8 @@ pub struct millipede_browser::SmartKindBuilder<P: millipede_browser::provider::B
 impl<P: millipede_browser::provider::BrowserProvider> millipede_browser::smart::SmartKindBuilder<P>
 pub fn millipede_browser::smart::SmartKindBuilder<P>::browser_kind(self, millipede_browser::kind::BrowserKindBuilder<P>) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::build(self) -> core::result::Result<millipede_browser::smart::SmartKind<P>, millipede_core::http_client::HttpClientError>
+pub fn millipede_browser::smart::SmartKindBuilder<P>::detect_anti_bot(self, alloc::sync::Arc<dyn millipede_core::antibot::AntiBotDetector>) -> Self
+pub fn millipede_browser::smart::SmartKindBuilder<P>::detect_anti_bot_default(self) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::detector<D: millipede_browser::detect::BrowserPromotionDetector>(self, D) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::disable_sessions(self) -> Self
 pub fn millipede_browser::smart::SmartKindBuilder<P>::html_kind(self, millipede_html::kind::HtmlKindBuilder) -> Self
@@ -1482,6 +1534,7 @@ impl<P> core::marker::UnsafeUnpin for millipede_browser::smart::SmartKindBuilder
 impl<P> !core::panic::unwind_safe::RefUnwindSafe for millipede_browser::smart::SmartKindBuilder<P>
 impl<P> !core::panic::unwind_safe::UnwindSafe for millipede_browser::smart::SmartKindBuilder<P>
 pub trait millipede_browser::BrowserPage: core::marker::Send + core::marker::Sync + 'static
+pub fn millipede_browser::BrowserPage::apply_identity_profile<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 millipede_fingerprint::identity_profile::BrowserProfileInputs) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub fn millipede_browser::BrowserPage::click<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub fn millipede_browser::BrowserPage::content<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::string::String, millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn millipede_browser::BrowserPage::cookies<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<millipede_core::cookies::Cookie>, millipede_browser::error::BrowserError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait

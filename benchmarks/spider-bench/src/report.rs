@@ -83,6 +83,19 @@ fn quartile_span(sorted: &[f64]) -> f64 {
     q(0.75) - q(0.25)
 }
 
+/// Fixed engine display order for grouped tables.
+fn engine_order(engine: &str) -> u8 {
+    match engine {
+        "millipede" => 0,
+        "millipede-adaptive" => 1,
+        "spider" => 2,
+        "gocolly" => 3,
+        "crawlee" => 4,
+        "baseline" => 5,
+        _ => 6,
+    }
+}
+
 fn f(value: &Value, key: &str) -> f64 {
     value.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
@@ -122,14 +135,7 @@ pub fn summarize(samples_path: &Path) -> anyhow::Result<Summary> {
         let scenario = sample["scenario"].as_str().unwrap_or("?").to_owned();
         let engine = sample["engine"].as_str().unwrap_or("?").to_owned();
         let c = u(sample, "concurrency");
-        let order = match engine.as_str() {
-            "millipede" => 0,
-            "spider" => 1,
-            "gocolly" => 2,
-            "crawlee" => 3,
-            "baseline" => 4,
-            _ => 5,
-        };
+        let order = engine_order(&engine);
         groups
             .entry((scenario, c, order, engine))
             .or_default()
@@ -275,6 +281,7 @@ pub fn summarize(samples_path: &Path) -> anyhow::Result<Summary> {
         )?;
     }
     writeln!(out)?;
+    write_phase_decomposition(&mut out, &groups)?;
     // Compression-negotiation transparency (PLAN.md §4 row 7, §8 gate 7): if
     // the engines negotiated different encodings on a gzip scenario, the wall
     // clocks cover materially different transport workloads — say so.
@@ -294,6 +301,17 @@ pub fn summarize(samples_path: &Path) -> anyhow::Result<Summary> {
 annotated, not directly comparable (PLAN.md §8 gate 7)."
             )?;
         }
+    }
+    // Gate rows are not perf rows: keep readers from quoting them as such.
+    if rows.iter().any(|r| r.scenario == "conformance") {
+        writeln!(
+            out,
+            "NOTE conformance: mode-parity/correctness gate over an adversarial-HTML \
+corpus (millipede only; cross-language engines discover different link sets there \
+by design). Digest validation covers the discovered URL set, stored + derived \
+request IDs, and per-page off-host/strategy rejection counts; the server gates \
+cover hit-sets and off-host fetches. Not a throughput row."
+        )?;
     }
     // Spider-N/A scenarios: rows that exist without a spider entry.
     for scenario in rows
@@ -339,6 +357,235 @@ architectural cost of its subscription model, disclosed per PLAN.md §7."
         markdown: out,
         server_bound: server_bound_rows,
     })
+}
+
+/// Writes the handler phase decomposition (final-plan §4 S4) for rows whose
+/// samples carry the opt-in `phases` object (see `engines::PHASE_TIMING_ENV`).
+///
+/// Phase columns are CUMULATIVE WALL-TIME inside instrumented handler
+/// sections, summed over all handler invocations. Under concurrency these
+/// sums overlap each other, include await/scheduling time, and can exceed
+/// both the trial wall clock and the process CPU time — so no arithmetic
+/// against the trial's `cpu_user+cpu_sys` is sound. What IS sound: each
+/// phase's share of total handler time (all columns share the same
+/// instrumentation), reported here alongside — not subtracted from — the
+/// separate process-CPU number.
+fn write_phase_decomposition(
+    out: &mut String,
+    groups: &BTreeMap<(String, u64, u8, String), Vec<&Value>>,
+) -> anyhow::Result<()> {
+    let mut lines = Vec::new();
+    for ((scenario, concurrency, _, engine), group) in groups {
+        let instrumented: Vec<&&Value> = group
+            .iter()
+            .filter(|s| s["valid"].as_bool().unwrap_or(false) && s.get("phases").is_some())
+            .collect();
+        if instrumented.is_empty() {
+            continue;
+        }
+        let phase_median = |key: &str| -> f64 {
+            let mut v: Vec<f64> = instrumented
+                .iter()
+                .filter_map(|s| s.get("phases").and_then(|p| p.get(key)))
+                .filter_map(Value::as_f64)
+                .collect();
+            v.sort_by(f64::total_cmp);
+            median(&v)
+        };
+        let handler = phase_median("handler_ms");
+        let accounting = phase_median("accounting_ms");
+        let extract = phase_median("extract_ms");
+        let enqueue = phase_median("enqueue_ms");
+        // Handler time outside the instrumented subsections (all four columns
+        // are wall-time under the same instrumentation, so this difference —
+        // unlike anything involving process CPU — is meaningful).
+        let other = (handler - accounting - extract - enqueue).max(0.0);
+        let share = |phase: f64| -> String {
+            if handler > 0.0 {
+                format!("{phase:.0} ({:.0}%)", 100.0 * phase / handler)
+            } else {
+                format!("{phase:.0}")
+            }
+        };
+        lines.push(format!(
+            "| {scenario} | {concurrency} | {engine} | {handler:.0} | {} | {} | {} | {} | {:.0} | {} |",
+            share(accounting),
+            share(extract),
+            share(enqueue),
+            share(other),
+            {
+                let mut v: Vec<f64> = instrumented
+                    .iter()
+                    .map(|s| f(s, "cpu_user_ms") + f(s, "cpu_sys_ms"))
+                    .collect();
+                v.sort_by(f64::total_cmp);
+                median(&v)
+            },
+            instrumented.len(),
+        ));
+    }
+    if lines.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        out,
+        "## Handler phase decomposition (opt-in instrumentation)\n"
+    )?;
+    writeln!(
+        out,
+        "Phase columns are cumulative handler-section WALL-TIME medians (ms; \
+summed over all handler invocations, so they can exceed trial wall time under \
+concurrency and include await/scheduling time), with each subsection's share \
+of total handler time in parentheses. They are not CPU measurements and \
+cannot be subtracted from `process cpu`; the process-CPU column (user+sys, \
+whole trial: handler work plus engine scheduling, HTTP transport, body \
+buffering, and — under EagerDom — the pre-handler DOM parse) is shown \
+separately for context."
+    )?;
+    // `Adaptive` does not currently expose lazy-DOM materialization counts;
+    // first-touch parse time therefore folds into the surrounding handler
+    // phase (typically `extract`).
+    writeln!(out)?;
+    writeln!(
+        out,
+        "| scenario | C | engine | handler wall | accounting | extract | enqueue | other handler | process cpu (u+s) | trials |"
+    )?;
+    writeln!(out, "|---|---|---|---|---|---|---|---|---|---|")?;
+    for line in lines {
+        writeln!(out, "{line}")?;
+    }
+    writeln!(out)?;
+    Ok(())
+}
+
+/// One side of a before/after comparison: per-(scenario, engine) medians.
+#[derive(Debug, Clone, Copy)]
+struct CompareStats {
+    pages_per_sec: f64,
+    wall_ms: f64,
+    rss_bytes: f64,
+    cpu_ms: f64,
+    valid: usize,
+    total: usize,
+}
+
+fn compare_stats(
+    samples_path: &Path,
+) -> anyhow::Result<BTreeMap<(String, u64, u8, String), CompareStats>> {
+    let raw = std::fs::read_to_string(samples_path)
+        .with_context(|| format!("reading {}", samples_path.display()))?;
+    let samples: Vec<Value> = raw
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).with_context(|| format!("parsing sample line: {l}")))
+        .collect::<anyhow::Result<_>>()?;
+    anyhow::ensure!(
+        !samples.is_empty(),
+        "no samples in {}",
+        samples_path.display()
+    );
+    let mut groups: BTreeMap<(String, u64, u8, String), Vec<&Value>> = BTreeMap::new();
+    for sample in &samples {
+        let scenario = sample["scenario"].as_str().unwrap_or("?").to_owned();
+        let engine = sample["engine"].as_str().unwrap_or("?").to_owned();
+        let c = u(sample, "concurrency");
+        groups
+            .entry((scenario, c, engine_order(&engine), engine))
+            .or_default()
+            .push(sample);
+    }
+    Ok(groups
+        .into_iter()
+        .map(|(key, group)| {
+            let valid: Vec<&&Value> = group
+                .iter()
+                .filter(|s| s["valid"].as_bool().unwrap_or(false))
+                .collect();
+            let med = |key: &str| -> f64 {
+                let mut v: Vec<f64> = valid.iter().map(|s| f(s, key)).collect();
+                v.sort_by(f64::total_cmp);
+                median(&v)
+            };
+            let mut cpu: Vec<f64> = valid
+                .iter()
+                .map(|s| f(s, "cpu_user_ms") + f(s, "cpu_sys_ms"))
+                .collect();
+            cpu.sort_by(f64::total_cmp);
+            let stats = CompareStats {
+                pages_per_sec: med("pages_per_sec"),
+                wall_ms: med("wall_ms"),
+                rss_bytes: med("max_rss_bytes"),
+                cpu_ms: median(&cpu),
+                valid: valid.len(),
+                total: group.len(),
+            };
+            (key, stats)
+        })
+        .collect())
+}
+
+/// Before/after median comparison over two `samples.jsonl` files (final-plan
+/// §4 S4): one markdown row per (scenario, engine) present in either run,
+/// with signed deltas. Deltas under 5% are noise (same threshold as the
+/// summary); rows missing on one side are reported as such rather than
+/// silently dropped. Compares raw samples (the source of every summary.md)
+/// so the result is robust to summary formatting changes.
+pub fn compare(before_path: &Path, after_path: &Path) -> anyhow::Result<String> {
+    let before = compare_stats(before_path)?;
+    let after = compare_stats(after_path)?;
+    let mut out = String::new();
+    writeln!(out, "# Before/after comparison (medians of valid trials)\n")?;
+    writeln!(out, "- before: `{}`", before_path.display())?;
+    writeln!(out, "- after:  `{}`\n", after_path.display())?;
+    writeln!(
+        out,
+        "| scenario | C | engine | pages/s before | pages/s after | Δ pages/s | wall Δ | peak RSS Δ | CPU Δ | valid (b/a) |"
+    )?;
+    writeln!(out, "|---|---|---|---|---|---|---|---|---|---|")?;
+    let delta = |before: f64, after: f64| -> String {
+        if before <= 0.0 {
+            return "-".to_owned();
+        }
+        format!("{:+.1}%", 100.0 * (after - before) / before)
+    };
+    let keys: std::collections::BTreeSet<_> = before.keys().chain(after.keys()).cloned().collect();
+    for key in keys {
+        let (scenario, c, _, engine) = &key;
+        match (before.get(&key), after.get(&key)) {
+            (Some(b), Some(a)) => writeln!(
+                out,
+                "| {scenario} | {c} | {engine} | {:.1} | {:.1} | {} | {} | {} | {} | {}/{} vs {}/{} |",
+                b.pages_per_sec,
+                a.pages_per_sec,
+                delta(b.pages_per_sec, a.pages_per_sec),
+                delta(b.wall_ms, a.wall_ms),
+                delta(b.rss_bytes, a.rss_bytes),
+                delta(b.cpu_ms, a.cpu_ms),
+                b.valid,
+                b.total,
+                a.valid,
+                a.total,
+            )?,
+            (Some(b), None) => writeln!(
+                out,
+                "| {scenario} | {c} | {engine} | {:.1} | - | missing in after | - | - | - | {}/{} vs - |",
+                b.pages_per_sec, b.valid, b.total,
+            )?,
+            (None, Some(a)) => writeln!(
+                out,
+                "| {scenario} | {c} | {engine} | - | {:.1} | missing in before | - | - | - | - vs {}/{} |",
+                a.pages_per_sec, a.valid, a.total,
+            )?,
+            (None, None) => unreachable!("key came from one of the maps"),
+        }
+    }
+    writeln!(
+        out,
+        "\nDeltas under 5% are noise. Wall/RSS/CPU deltas are relative (negative \
+is an improvement); pages/s delta positive is an improvement. Only compare runs \
+from the same machine, OS, and configuration."
+    )?;
+    Ok(out)
 }
 
 fn cmd_out(program: &str, args: &[&str]) -> String {

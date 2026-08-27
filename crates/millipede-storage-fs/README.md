@@ -14,7 +14,7 @@ The on-disk layout is compatible with Crawlee's `./storage` directory; read the 
 
 ```toml
 [dependencies]
-millipede-storage-fs = "0.1"
+millipede-storage-fs = "0.2"
 ```
 
 Most users should depend on the umbrella [`millipede`](https://crates.io/crates/millipede) crate with its file-system storage feature instead.

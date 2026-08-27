@@ -2,20 +2,29 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
 use millipede_browser::{
     BrowserContext, BrowserError, BrowserHooks, BrowserKind, BrowserPage, BrowserPoolOptions,
-    BrowserProvider, BrowserResponse, GotoOptions, LaunchContext, ScreenshotOptions,
+    BrowserProfileInputs, BrowserProvider, BrowserResponse, GotoOptions, LaunchContext,
+    ScreenshotOptions,
 };
 use millipede_core::{
+    antibot::{
+        AntiBotDetector, AntiBotSignals, BlockAction, BlockDetection, BlockEvidence,
+        BlockExecution, BlockKind, BlockPolicy, BlockPolicyInput, FixedBlockPolicy,
+    },
     autoscale::AutoscaledPoolOptions,
     cookies::Cookie,
     crawler::Crawler,
-    errors::CrawlError,
+    errors::{AntiBotTech, BlockFailure, CrawlError},
     handler::FailedRequestContext,
+    proxy::{ProxyConfiguration, ProxyExhaustionPolicy, TieredProxyOptions},
     request::Request,
     session::{SESSION_POOL_PERSIST_KEY, Session, SessionConfig, SessionPool, SessionPoolOptions},
     snapshot::ErrorSnapshotter,
@@ -29,6 +38,34 @@ struct FakeBehavior {
     anchors: Vec<String>,
     surface_cookies: Vec<Cookie>,
     hang: bool,
+    navigation_failures: usize,
+    no_response: bool,
+    content_failure: bool,
+    protocol_failure: bool,
+}
+
+#[derive(Debug)]
+struct AlwaysBlockDetector;
+
+impl AntiBotDetector for AlwaysBlockDetector {
+    fn detect(&self, _signals: &AntiBotSignals<'_>) -> Option<AntiBotTech> {
+        Some(AntiBotTech::Unknown)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct RecordingRouteAvailabilityPolicy {
+    observations: Arc<Mutex<Vec<(bool, bool)>>>,
+}
+
+impl BlockPolicy for RecordingRouteAvailabilityPolicy {
+    fn decide(&self, input: &BlockPolicyInput<'_>) -> BlockAction {
+        self.observations
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push((input.proxy_selection_available, input.proxy_info.is_some()));
+        BlockAction::Fail
+    }
 }
 
 #[derive(Default)]
@@ -41,8 +78,10 @@ struct FakeStats {
     closed_browser_ids: Vec<u64>,
     open_pages: i64,
     gotos: Vec<String>,
+    launch_proxies: Vec<Option<String>>,
     set_cookie_calls: Vec<(u64, Vec<Cookie>)>,
     set_header_calls: Vec<(u64, http::HeaderMap)>,
+    identity_profiles: Vec<(u64, BrowserProfileInputs)>,
 }
 
 #[derive(Clone)]
@@ -84,17 +123,35 @@ impl BrowserPage for FakePage {
             .get(url.as_str())
             .cloned()
             .unwrap_or_default();
-        self.stats
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .gotos
-            .push(url.to_string());
+        let attempt = {
+            let mut stats = self.stats.lock().unwrap_or_else(|error| error.into_inner());
+            stats.gotos.push(url.to_string());
+            stats
+                .gotos
+                .iter()
+                .filter(|seen| seen.as_str() == url.as_str())
+                .count()
+        };
         *self
             .behavior
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = behavior.clone();
         if behavior.hang {
             futures_util::future::pending::<()>().await;
+        }
+        if behavior.protocol_failure {
+            return Err(BrowserError::Protocol(anyhow::anyhow!(
+                "injected protocol failure"
+            )));
+        }
+        if attempt <= behavior.navigation_failures {
+            return Err(BrowserError::Navigation {
+                url: url.clone(),
+                source: anyhow::anyhow!("injected navigation failure"),
+            });
+        }
+        if behavior.no_response {
+            return Ok(None);
         }
         let mut response = BrowserResponse::default();
         response.status = behavior.status.map(|status| {
@@ -105,6 +162,16 @@ impl BrowserPage for FakePage {
     }
 
     async fn content(&self) -> Result<String, BrowserError> {
+        if self
+            .behavior
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .content_failure
+        {
+            return Err(BrowserError::Evaluation(anyhow::anyhow!(
+                "injected content failure"
+            )));
+        }
         Ok("<html></html>".to_owned())
     }
 
@@ -154,6 +221,18 @@ impl BrowserPage for FakePage {
         Ok(())
     }
 
+    async fn apply_identity_profile(
+        &self,
+        profile: &BrowserProfileInputs,
+    ) -> Result<(), BrowserError> {
+        self.stats
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .identity_profiles
+            .push((self.serial, profile.clone()));
+        Ok(())
+    }
+
     async fn wait_for_selector(
         &self,
         _selector: &str,
@@ -180,11 +259,16 @@ impl BrowserProvider for FakeProvider {
     async fn launch(
         &self,
         _opts: Self::LaunchOptions,
-        _ctx: &LaunchContext,
+        ctx: &LaunchContext,
     ) -> Result<Self::Browser, BrowserError> {
         let id = {
             let mut stats = self.stats.lock().unwrap_or_else(|error| error.into_inner());
             stats.browsers_launched += 1;
+            stats.launch_proxies.push(
+                ctx.proxy
+                    .as_ref()
+                    .map(|proxy| proxy.url.as_str().to_owned()),
+            );
             stats.browsers_launched as u64
         };
         Ok(FakeBrowser { id })
@@ -292,6 +376,7 @@ async fn engine_retires_browser_after_configured_page_count() {
         let browser_kind = BrowserKind::builder(provider.clone())
             .max_open_pages_per_browser(1)
             .retire_browser_after_page_count(2)
+            .disable_sessions()
             .build()
             .unwrap();
         let crawler = Crawler::builder(browser_kind)
@@ -374,9 +459,20 @@ async fn cookie_persistence_across_page_recycles() {
 async fn fingerprint_hook_installs_headers() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let provider = FakeProvider::new(HashMap::new());
-        let hooks = BrowserHooks::defaults().with_fingerprint(Arc::new(
-            millipede_fingerprint::BrowserFingerprintGenerator::new(),
-        ));
+        let hooks = BrowserHooks::defaults()
+            .push_pre_page_create(|opts| {
+                opts.extra_headers.insert(
+                    http::HeaderName::from_static("x-caller-header"),
+                    http::HeaderValue::from_static("preserved"),
+                );
+                opts.extra_headers.insert(
+                    http::header::USER_AGENT,
+                    http::HeaderValue::from_static("caller-agent-would-be-incoherent"),
+                );
+            })
+            .with_fingerprint(Arc::new(
+                millipede_fingerprint::BrowserFingerprintGenerator::new(),
+            ));
         let browser_kind = BrowserKind::builder(provider.clone())
             .pool_options(BrowserPoolOptions::default().with_hooks(hooks))
             .build()
@@ -398,11 +494,18 @@ async fn fingerprint_hook_installs_headers() {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         assert!(!fake.set_header_calls.is_empty());
-        assert!(
-            fake.set_header_calls
-                .iter()
-                .any(|(_, headers)| headers.contains_key(http::header::USER_AGENT))
-        );
+        assert_eq!(fake.identity_profiles.len(), 1);
+        assert!(fake.identity_profiles[0].1.viewport.width > 0);
+        assert!(!fake.identity_profiles[0].1.locale.is_empty());
+        assert!(!fake.identity_profiles[0].1.timezone.is_empty());
+        assert!(fake.set_header_calls.iter().any(|(_, headers)| {
+            headers.get(http::header::USER_AGENT).is_some_and(|value| {
+                value
+                    .to_str()
+                    .is_ok_and(|value| value == fake.identity_profiles[0].1.user_agent)
+            }) && headers.get("x-caller-header")
+                == Some(&http::HeaderValue::from_static("preserved"))
+        }));
     })
     .await
     .unwrap();
@@ -440,6 +543,182 @@ async fn pre_navigation_hook_runs() {
             *calls.lock().unwrap_or_else(|error| error.into_inner()),
             vec!["pre"]
         );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn browser_pre_navigation_rotate_proxy_without_a_managed_route_is_terminal() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new(HashMap::new());
+        let hook_attempts = Arc::new(AtomicUsize::new(0));
+        let terminal = Arc::new(Mutex::new(false));
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .disable_sessions()
+            .pre_navigation_hook({
+                let hook_attempts = Arc::clone(&hook_attempts);
+                move |_| {
+                    hook_attempts.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async {
+                        Err(CrawlError::blocked(BlockFailure::new(
+                            BlockDetection::new(BlockKind::Challenge, None),
+                            BlockAction::RotateProxy,
+                            BlockExecution::Browser,
+                        )))
+                    })
+                }
+            })
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_request_retries(3)
+            .request_handler(|_ctx: BrowserContext| async { Ok(()) })
+            .failed_request_handler({
+                let terminal = Arc::clone(&terminal);
+                move |ctx: FailedRequestContext| {
+                    let terminal = Arc::clone(&terminal);
+                    async move {
+                        *terminal.lock().unwrap_or_else(|error| error.into_inner()) = ctx
+                            .error
+                            .block_failure()
+                            .is_some_and(BlockFailure::mitigation_exhausted);
+                        Ok(())
+                    }
+                }
+            })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler
+            .run(["https://example.com/pre-hook-no-route"])
+            .await
+            .unwrap();
+
+        assert_eq!(hook_attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(stats.requests_retries, 0);
+        assert_eq!(stats.requests_failed, 1);
+        assert!(provider.stats.lock().unwrap().gotos.is_empty());
+        assert!(*terminal.lock().unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn browser_pre_navigation_rotate_identity_retires_the_exact_session() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new(HashMap::new());
+        let sessions = Arc::new(Mutex::new(Vec::new()));
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .session_pool(SessionPoolOptions::default().with_max_pool_size(1))
+            .pre_navigation_hook({
+                let sessions = Arc::clone(&sessions);
+                move |ctx| {
+                    let session_id = ctx.session.expect("sessions are enabled").id().clone();
+                    let first = {
+                        let mut sessions =
+                            sessions.lock().unwrap_or_else(|error| error.into_inner());
+                        sessions.push(session_id);
+                        sessions.len() == 1
+                    };
+                    Box::pin(async move {
+                        if first {
+                            Err(CrawlError::blocked(BlockFailure::new(
+                                BlockDetection::new(BlockKind::Challenge, None),
+                                BlockAction::RotateIdentity,
+                                BlockExecution::Browser,
+                            )))
+                        } else {
+                            Ok(())
+                        }
+                    })
+                }
+            })
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_session_rotations(1)
+            .request_handler(|_ctx: BrowserContext| async { Ok(()) })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler
+            .run(["https://example.com/pre-hook-identity"])
+            .await
+            .unwrap();
+
+        let sessions = sessions.lock().unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert_ne!(sessions[0], sessions[1]);
+        assert_eq!(stats.requests_retries, 1);
+        assert_eq!(stats.requests_finished, 1);
+        assert_eq!(provider.stats.lock().unwrap().gotos.len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn handler_rotate_identity_uses_observed_browser_session_when_failure_metadata_is_bare() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let provider = FakeProvider::new(HashMap::new());
+        let sessions = Arc::new(Mutex::new(Vec::new()));
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .session_pool(SessionPoolOptions::default().with_max_pool_size(1))
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_session_rotations(1)
+            .request_handler({
+                let sessions = Arc::clone(&sessions);
+                move |ctx: BrowserContext| {
+                    let sessions = Arc::clone(&sessions);
+                    async move {
+                        let first = {
+                            let mut sessions =
+                                sessions.lock().unwrap_or_else(|error| error.into_inner());
+                            sessions.push(
+                                ctx.session
+                                    .as_ref()
+                                    .expect("sessions are enabled")
+                                    .id()
+                                    .clone(),
+                            );
+                            sessions.len() == 1
+                        };
+                        if first {
+                            Err(CrawlError::blocked(BlockFailure::new(
+                                BlockDetection::new(BlockKind::Challenge, None),
+                                BlockAction::RotateIdentity,
+                                BlockExecution::Browser,
+                            )))
+                        } else {
+                            Ok(())
+                        }
+                    }
+                }
+            })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler
+            .run(["https://example.com/handler-identity"])
+            .await
+            .unwrap();
+
+        let sessions = sessions.lock().unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert_ne!(sessions[0], sessions[1]);
+        assert_eq!(stats.requests_retries, 1);
+        assert_eq!(stats.requests_finished, 1);
+        assert_eq!(provider.stats.lock().unwrap().gotos.len(), 2);
     })
     .await
     .unwrap();
@@ -703,6 +982,563 @@ async fn session_status_code_rotates_session() {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         assert_eq!(fake.pages_closed, fake.pages_created);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn session_status_without_sessions_is_terminal_on_the_first_attempt() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let blocked = "https://example.com/no-session-blocked";
+        let provider = FakeProvider::new(HashMap::from([(
+            blocked.to_owned(),
+            FakeBehavior {
+                status: Some(403),
+                ..FakeBehavior::default()
+            },
+        )]));
+        let observed = Arc::new(Mutex::new(false));
+        let saw_error = Arc::clone(&observed);
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .disable_sessions()
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_session_rotations(3)
+            .request_handler(|_ctx: BrowserContext| async { Ok(()) })
+            .failed_request_handler(move |ctx: FailedRequestContext| {
+                let saw_error = Arc::clone(&saw_error);
+                async move {
+                    *saw_error.lock().unwrap_or_else(|error| error.into_inner()) =
+                        !ctx.error.rotates_session()
+                            && ctx.error.http_status() == Some(http::StatusCode::FORBIDDEN);
+                    Ok(())
+                }
+            })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler.run([blocked]).await.unwrap();
+        assert_eq!(stats.requests_failed, 1);
+        assert_eq!(
+            provider
+                .stats
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .gotos
+                .len(),
+            1
+        );
+        assert!(*observed.lock().unwrap_or_else(|error| error.into_inner()));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn managed_direct_tier_navigation_failure_falls_back_to_proxy_tier() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let target = "https://example.com/direct-fallback";
+        let fallback = url::Url::parse("http://fallback-proxy.example:8080").unwrap();
+        let provider = FakeProvider::new(HashMap::from([(
+            target.to_owned(),
+            FakeBehavior {
+                navigation_failures: 1,
+                ..FakeBehavior::default()
+            },
+        )]));
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .proxy(ProxyConfiguration::tiered(vec![
+                vec![None],
+                vec![Some(fallback.clone())],
+            ]))
+            .disable_sessions()
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_concurrency(1)
+            .max_request_retries(1)
+            .request_handler(|_ctx: BrowserContext| async { Ok(()) })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler.run([target]).await.unwrap();
+        assert_eq!(stats.requests_finished, 1);
+        let stats = provider
+            .stats
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        assert_eq!(stats.gotos.len(), 2);
+        assert_eq!(
+            stats.launch_proxies,
+            vec![None, Some(fallback.as_str().to_owned())]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn managed_protocol_failure_is_not_misclassified_as_a_proxy_failure() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let broken = "https://example.com/protocol-failure";
+        let healthy = "https://example.com/after-protocol-failure";
+        let low = url::Url::parse("http://low-proxy.example:8080").unwrap();
+        let high = url::Url::parse("http://high-proxy.example:8080").unwrap();
+        let provider = FakeProvider::new(HashMap::from([(
+            broken.to_owned(),
+            FakeBehavior {
+                protocol_failure: true,
+                ..FakeBehavior::default()
+            },
+        )]));
+        let saw_plain_error = Arc::new(Mutex::new(false));
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .proxy(ProxyConfiguration::tiered(vec![
+                vec![Some(low.clone())],
+                vec![Some(high)],
+            ]))
+            .disable_sessions()
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_concurrency(1)
+            .max_request_retries(0)
+            .request_handler(|_ctx: BrowserContext| async { Ok(()) })
+            .failed_request_handler({
+                let saw_plain_error = Arc::clone(&saw_plain_error);
+                move |ctx: FailedRequestContext| {
+                    let saw_plain_error = Arc::clone(&saw_plain_error);
+                    async move {
+                        *saw_plain_error
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner()) =
+                            ctx.error.block_failure().is_none()
+                                && ctx.error.to_string().contains("injected protocol failure");
+                        Ok(())
+                    }
+                }
+            })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler.run([broken, healthy]).await.unwrap();
+
+        assert_eq!(stats.requests_failed, 1);
+        assert_eq!(stats.requests_finished, 1);
+        assert!(*saw_plain_error.lock().unwrap());
+        assert_eq!(
+            provider.stats.lock().unwrap().launch_proxies,
+            vec![Some(low.as_str().to_owned())]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn terminal_proxy_feedback_preserves_typed_failure_metadata_without_retrying() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let target = "https://example.com/terminal-proxy";
+        let only_proxy = url::Url::parse("http://only-proxy.example:8080").unwrap();
+        let provider = FakeProvider::new(HashMap::from([(
+            target.to_owned(),
+            FakeBehavior {
+                navigation_failures: usize::MAX,
+                ..FakeBehavior::default()
+            },
+        )]));
+        let observed = Arc::new(Mutex::new(false));
+        let saw_failure = Arc::clone(&observed);
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .proxy(ProxyConfiguration::tiered_with_options(
+                vec![vec![Some(only_proxy.clone())]],
+                TieredProxyOptions::new().exhaustion_policy(ProxyExhaustionPolicy::MarkExhausted),
+            ))
+            .disable_sessions()
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_request_retries(3)
+            .request_handler(|_ctx: BrowserContext| async { Ok(()) })
+            .failed_request_handler(move |ctx: FailedRequestContext| {
+                let saw_failure = Arc::clone(&saw_failure);
+                let only_proxy = only_proxy.clone();
+                async move {
+                    *saw_failure
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner()) =
+                        ctx.error.block_failure().is_some_and(|failure| {
+                            matches!(failure.action, BlockAction::RotateProxy)
+                                && failure.mitigation_exhausted()
+                                && failure.proxy_info.as_ref().map(|proxy| &proxy.url)
+                                    == Some(&only_proxy)
+                                && failure.detection.evidence.iter().any(|evidence| {
+                                    matches!(evidence, BlockEvidence::Custom(message) if message.contains("injected navigation failure"))
+                                })
+                        });
+                    Ok(())
+                }
+            })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler.run([target]).await.unwrap();
+        assert_eq!(stats.requests_failed, 1);
+        assert_eq!(
+            provider
+                .stats
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .gotos
+                .len(),
+            1
+        );
+        assert!(*observed.lock().unwrap_or_else(|error| error.into_inner()));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn handler_rotate_proxy_without_a_managed_route_is_terminal() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let target = "https://example.com/no-managed-handler-route";
+        let provider = FakeProvider::new(HashMap::new());
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let terminal = Arc::new(Mutex::new(false));
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .disable_sessions()
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_request_retries(3)
+            .request_handler({
+                let attempts = Arc::clone(&attempts);
+                move |_ctx: BrowserContext| {
+                    let attempts = Arc::clone(&attempts);
+                    async move {
+                        attempts.fetch_add(1, Ordering::SeqCst);
+                        Err(CrawlError::blocked(BlockFailure::new(
+                            BlockDetection::new(BlockKind::Challenge, None),
+                            BlockAction::RotateProxy,
+                            BlockExecution::Browser,
+                        )))
+                    }
+                }
+            })
+            .failed_request_handler({
+                let terminal = Arc::clone(&terminal);
+                move |ctx: FailedRequestContext| {
+                    let terminal = Arc::clone(&terminal);
+                    async move {
+                        *terminal.lock().unwrap_or_else(|error| error.into_inner()) = ctx
+                            .error
+                            .block_failure()
+                            .is_some_and(BlockFailure::mitigation_exhausted);
+                        Ok(())
+                    }
+                }
+            })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler.run([target]).await.unwrap();
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(stats.requests_retries, 0);
+        assert_eq!(stats.requests_failed, 1);
+        assert_eq!(provider.stats.lock().unwrap().gotos.len(), 1);
+        assert!(*terminal.lock().unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn detector_preserves_only_observed_browser_metadata_and_cannot_rotate_a_missing_route() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let cases = [
+            (
+                "https://example.com/no-provider-response",
+                FakeBehavior {
+                    no_response: true,
+                    ..FakeBehavior::default()
+                },
+                None,
+                Some("<html></html>".len()),
+            ),
+            (
+                "https://example.com/no-provider-content",
+                FakeBehavior {
+                    status: Some(200),
+                    content_failure: true,
+                    ..FakeBehavior::default()
+                },
+                Some(http::StatusCode::OK),
+                None,
+            ),
+        ];
+
+        for (target, behavior, expected_status, expected_bytes) in cases {
+            let provider = FakeProvider::new(HashMap::from([(target.to_owned(), behavior)]));
+            let observed = Arc::new(Mutex::new(None));
+            let browser_kind = BrowserKind::builder(provider.clone())
+                .disable_sessions()
+                .detect_anti_bot(Arc::new(AlwaysBlockDetector))
+                .build()
+                .unwrap();
+            let crawler = Crawler::builder(browser_kind)
+                .storage_client(storage())
+                .block_policy(FixedBlockPolicy::new(BlockAction::RotateProxy))
+                .max_request_retries(3)
+                .request_handler(|_ctx: BrowserContext| async { Ok(()) })
+                .failed_request_handler({
+                    let observed = Arc::clone(&observed);
+                    move |ctx: FailedRequestContext| {
+                        let observed = Arc::clone(&observed);
+                        async move {
+                            *observed.lock().unwrap_or_else(|error| error.into_inner()) =
+                                ctx.error.block_failure().map(|failure| {
+                                    (
+                                        failure.status,
+                                        failure.response_bytes,
+                                        failure.mitigation_exhausted(),
+                                    )
+                                });
+                            Ok(())
+                        }
+                    }
+                })
+                .build()
+                .await
+                .unwrap();
+
+            let stats = crawler.run([target]).await.unwrap();
+
+            assert_eq!(stats.requests_retries, 0);
+            assert_eq!(stats.requests_failed, 1);
+            assert_eq!(provider.stats.lock().unwrap().gotos.len(), 1);
+            assert_eq!(
+                *observed.lock().unwrap(),
+                Some((expected_status, expected_bytes, true))
+            );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn block_policy_distinguishes_managed_direct_from_unmanaged_browser_routes() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let policy = RecordingRouteAvailabilityPolicy::default();
+
+        for managed_direct in [true, false] {
+            let target = if managed_direct {
+                "https://example.com/managed-direct-policy"
+            } else {
+                "https://example.com/unmanaged-policy"
+            };
+            let provider = FakeProvider::new(HashMap::new());
+            let builder = BrowserKind::builder(provider)
+                .disable_sessions()
+                .detect_anti_bot(Arc::new(AlwaysBlockDetector));
+            let browser_kind = if managed_direct {
+                builder
+                    .proxy(ProxyConfiguration::tiered(vec![vec![None]]))
+                    .build()
+                    .unwrap()
+            } else {
+                builder.build().unwrap()
+            };
+            let crawler = Crawler::builder(browser_kind)
+                .storage_client(storage())
+                .block_policy(policy.clone())
+                .max_request_retries(0)
+                .request_handler(|_ctx: BrowserContext| async { Ok(()) })
+                .build()
+                .await
+                .unwrap();
+
+            let stats = crawler.run([target]).await.unwrap();
+            assert_eq!(stats.requests_failed, 1);
+        }
+
+        assert_eq!(
+            *policy
+                .observations
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()),
+            vec![(true, false), (false, false)]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn factual_status_feedback_resets_browser_recovery_without_escalating_tier() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let seed = "https://example.com/status-seed";
+        let success_one = "https://example.com/status-success-1";
+        let blocked = "https://example.com/status-blocked";
+        let success_two = "https://example.com/status-success-2";
+        let verify = "https://example.com/status-verify";
+        let low = url::Url::parse("http://status-low.example:8080").unwrap();
+        let high = url::Url::parse("http://status-high.example:8080").unwrap();
+        let provider = FakeProvider::new(HashMap::from([
+            (
+                seed.to_owned(),
+                FakeBehavior {
+                    status: Some(200),
+                    ..FakeBehavior::default()
+                },
+            ),
+            (
+                success_one.to_owned(),
+                FakeBehavior {
+                    status: Some(200),
+                    ..FakeBehavior::default()
+                },
+            ),
+            (
+                blocked.to_owned(),
+                FakeBehavior {
+                    status: Some(403),
+                    ..FakeBehavior::default()
+                },
+            ),
+            (
+                success_two.to_owned(),
+                FakeBehavior {
+                    status: Some(200),
+                    ..FakeBehavior::default()
+                },
+            ),
+            (
+                verify.to_owned(),
+                FakeBehavior {
+                    status: Some(200),
+                    ..FakeBehavior::default()
+                },
+            ),
+        ]));
+        let browser_kind = BrowserKind::builder(provider.clone())
+            .proxy(ProxyConfiguration::tiered_with_options(
+                vec![vec![Some(low.clone())], vec![Some(high.clone())]],
+                TieredProxyOptions::new().probe_after_successes(2),
+            ))
+            .disable_sessions()
+            .build()
+            .unwrap();
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_concurrency(1)
+            .max_request_retries(0)
+            .request_handler(|ctx: BrowserContext| async move {
+                if ctx.request.url.path() == "/status-seed" {
+                    return Err(CrawlError::blocked(BlockFailure::new(
+                        BlockDetection::new(BlockKind::Challenge, None),
+                        BlockAction::RotateProxy,
+                        BlockExecution::Browser,
+                    )));
+                }
+                Ok(())
+            })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler
+            .run([seed, success_one, blocked, success_two, verify])
+            .await
+            .unwrap();
+
+        assert_eq!(stats.requests_failed, 2);
+        assert_eq!(stats.requests_finished, 3);
+        assert_eq!(
+            provider
+                .stats
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .launch_proxies,
+            vec![
+                Some(low.as_str().to_owned()),
+                Some(high.as_str().to_owned()),
+            ]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn handler_block_retry_records_fact_without_escalating_proxy_tier() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let target = "https://example.com/handler-block";
+        let low = url::Url::parse("http://low-proxy.example:8080").unwrap();
+        let high = url::Url::parse("http://high-proxy.example:8080").unwrap();
+        let provider = FakeProvider::new(HashMap::new());
+        let browser_kind = BrowserKind::builder(provider)
+            .proxy(ProxyConfiguration::tiered(vec![
+                vec![Some(low.clone())],
+                vec![Some(high)],
+            ]))
+            .disable_sessions()
+            .build()
+            .unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let seen_proxies = Arc::new(Mutex::new(Vec::new()));
+        let handler_attempts = Arc::clone(&attempts);
+        let handler_proxies = Arc::clone(&seen_proxies);
+        let crawler = Crawler::builder(browser_kind)
+            .storage_client(storage())
+            .max_concurrency(1)
+            .max_request_retries(1)
+            .request_handler(move |ctx: BrowserContext| {
+                let handler_attempts = Arc::clone(&handler_attempts);
+                let handler_proxies = Arc::clone(&handler_proxies);
+                async move {
+                    handler_proxies
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .push(ctx.proxy_info.as_ref().map(|proxy| proxy.url.clone()));
+                    if handler_attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                        let detection = BlockDetection::new(BlockKind::Challenge, None);
+                        return Err(CrawlError::blocked(BlockFailure::new(
+                            detection,
+                            BlockAction::Retry,
+                            BlockExecution::Browser,
+                        )));
+                    }
+                    Ok(())
+                }
+            })
+            .build()
+            .await
+            .unwrap();
+
+        let stats = crawler.run([target]).await.unwrap();
+        assert_eq!(stats.requests_finished, 1);
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            *seen_proxies
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()),
+            vec![Some(low.clone()), Some(low)]
+        );
     })
     .await
     .unwrap();

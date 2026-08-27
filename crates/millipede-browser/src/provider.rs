@@ -21,6 +21,7 @@ pub struct LaunchContext {
     pub proxy: Option<ProxyInfo>,
     /// Additional arguments appended to the browser command line.
     pub extra_args: Vec<String>,
+    managed_proxy_selection: bool,
 }
 
 impl LaunchContext {
@@ -39,6 +40,43 @@ impl LaunchContext {
     pub fn extra_args(mut self, extra_args: Vec<String>) -> Self {
         self.extra_args = extra_args;
         self
+    }
+
+    pub(crate) fn mark_managed_proxy_selection(&mut self) {
+        self.managed_proxy_selection = true;
+    }
+
+    /// Rejects command-line switches that could override an exact pool proxy selection.
+    ///
+    /// Provider implementations with native launch arguments should call this before launching.
+    #[doc(hidden)]
+    pub fn ensure_proxy_args_preserve_selection(
+        &self,
+        args: &[String],
+    ) -> Result<(), BrowserError> {
+        if !self.managed_proxy_selection {
+            return Ok(());
+        }
+        let conflicting = args.iter().any(|argument| {
+            let switch = argument
+                .split(|character: char| character == '=' || character.is_ascii_whitespace())
+                .next()
+                .unwrap_or_default();
+            matches!(
+                switch,
+                "--proxy-server"
+                    | "--no-proxy-server"
+                    | "--proxy-pac-url"
+                    | "--proxy-auto-detect"
+                    | "--proxy-bypass-list"
+            )
+        });
+        if conflicting {
+            return Err(BrowserError::Launch(anyhow::anyhow!(
+                "browser proxy-control launch argument conflicts with a managed proxy selection"
+            )));
+        }
+        Ok(())
     }
 }
 

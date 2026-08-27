@@ -10,7 +10,7 @@ This crate provides [Millipede](https://github.com/satvik007/millipede)'s defaul
 
 ```toml
 [dependencies]
-millipede-storage-memory = "0.1"
+millipede-storage-memory = "0.2"
 ```
 
 Most users should depend on the umbrella [`millipede`](https://crates.io/crates/millipede) crate instead.

@@ -321,16 +321,16 @@ impl<'a> EnqueueLinksOptions<'a> {
                     continue;
                 }
             };
-            let url_text = url.to_string();
             if apply_strategy && !strategy_allows(strategy, &self.linker.parent_url, &url) {
                 report_skip(
                     &policy,
                     &mut skipped,
-                    url_text,
+                    url.to_string(),
                     SkipReason::StrategyExcluded,
                 );
                 continue;
             }
+            let url_text = url.to_string();
             if let Some(reason) = first_exclusion(&compiled_excludes, &url_text) {
                 report_skip(&policy, &mut skipped, url_text, reason);
                 continue;
@@ -351,20 +351,20 @@ impl<'a> EnqueueLinksOptions<'a> {
                     continue;
                 }
             }
-            candidates.push((url, include_override.unwrap_or_default()));
+            candidates.push((url, url_text, include_override.unwrap_or_default()));
         }
 
         let mut seen = HashSet::new();
-        candidates.retain(|(url, _)| seen.insert(url.to_string()));
+        candidates.retain(|(_, url_text, _)| seen.insert(url_text.clone()));
         if let Some(limit) = self.limit {
             candidates.truncate(limit);
         }
 
         let mut requests = Vec::with_capacity(candidates.len());
+        let mut request_urls = Vec::with_capacity(candidates.len());
         let mut admission_reservations = Vec::new();
         let child_depth = self.linker.parent_depth.saturating_add(1);
-        for (url, overrides) in candidates {
-            let url_text = url.to_string();
+        for (url, mut url_text, overrides) in candidates {
             let mut builder = Request::builder().url(url).crawl_depth(child_depth);
             if let Some(label) = overrides.label.as_deref().or(self.label.as_deref()) {
                 builder = builder.label(label.to_owned());
@@ -416,8 +416,8 @@ impl<'a> EnqueueLinksOptions<'a> {
             } else {
                 None
             };
-            let pre_transform_unique_key = request.unique_key.clone();
             if let Some(transform) = &self.transform {
+                let pre_transform_unique_key = request.unique_key.clone();
                 match transform(&mut request).await {
                     TransformResult::Enqueue => {}
                     TransformResult::Skip { reason } => {
@@ -430,23 +430,23 @@ impl<'a> EnqueueLinksOptions<'a> {
                         continue;
                     }
                 }
-            }
-            if request.unique_key == pre_transform_unique_key {
-                request.unique_key = Request::compute_unique_key(
-                    &request.url,
-                    &request.method,
-                    request.body.as_ref(),
-                );
-                request.id = RequestId::from_unique_key(&request.unique_key);
+                if request.unique_key == pre_transform_unique_key {
+                    request.unique_key = Request::compute_unique_key(
+                        &request.url,
+                        &request.method,
+                        request.body.as_ref(),
+                    );
+                    request.id = RequestId::from_unique_key(&request.unique_key);
+                }
+                if request.url.as_str() != url_text {
+                    url_text = request.url.to_string();
+                }
             }
             requests.push(request);
+            request_urls.push(url_text);
             admission_reservations.push(admission_reservation);
         }
 
-        let request_urls: Vec<_> = requests
-            .iter()
-            .map(|request| request.url.to_string())
-            .collect();
         let batch = self
             .linker
             .crawler
@@ -751,5 +751,479 @@ impl fmt::Display for SkipReason {
             Self::DuplicateUniqueKey => formatter.write_str("duplicate unique key"),
             Self::InvalidUrl => formatter.write_str("invalid URL"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        autoscale::{AutoscaledPool, AutoscaledPoolOptions},
+        crawler::{CrawlerHandle, CrawlerShared},
+        events::EventBus,
+        link_extraction::UrlPattern,
+        storage::{
+            BatchAddHandle, Lease, LeaseId, ProcessedRequest, ReclaimOptions, RequestQueue,
+            RequestSource, StorageResult,
+        },
+    };
+    use std::{sync::Mutex, time::Duration};
+
+    #[derive(Default)]
+    struct TestQueue(Mutex<Vec<Request>>);
+
+    #[async_trait::async_trait]
+    impl RequestQueue for TestQueue {
+        async fn add(&self, request: Request, _: AddOptions) -> StorageResult<ProcessedRequest> {
+            let mut requests = self.0.lock().unwrap();
+            let known = requests
+                .iter()
+                .find(|known| known.unique_key == request.unique_key);
+            let processed = ProcessedRequest {
+                request_id: known.map_or_else(|| request.id.clone(), |known| known.id.clone()),
+                unique_key: request.unique_key.clone(),
+                was_already_present: known.is_some(),
+                was_already_handled: false,
+            };
+            if known.is_none() {
+                requests.push(request);
+            }
+            Ok(processed)
+        }
+
+        async fn add_batch(
+            &self,
+            requests: Vec<RequestSource>,
+            options: AddOptions,
+        ) -> StorageResult<BatchAddHandle> {
+            let mut processed = Vec::with_capacity(requests.len());
+            for source in requests {
+                let RequestSource::Request(request) = source;
+                processed.push(self.add(request, options.clone()).await?);
+            }
+            Ok(BatchAddHandle::ready(processed))
+        }
+
+        async fn fetch_next(&self) -> StorageResult<Option<Lease>> {
+            Ok(None)
+        }
+
+        async fn mark_handled(&self, _: Lease) -> StorageResult<()> {
+            Ok(())
+        }
+
+        async fn reclaim(&self, _: Lease, _: ReclaimOptions) -> StorageResult<()> {
+            Ok(())
+        }
+
+        async fn renew(&self, _: &LeaseId, _: Duration) -> StorageResult<()> {
+            Ok(())
+        }
+
+        async fn abandon(&self, _: Lease) -> StorageResult<()> {
+            Ok(())
+        }
+
+        async fn is_empty(&self) -> StorageResult<bool> {
+            Ok(self.0.lock().unwrap().is_empty())
+        }
+
+        async fn is_finished(&self) -> StorageResult<bool> {
+            self.is_empty().await
+        }
+
+        async fn handled_count(&self) -> StorageResult<u64> {
+            Ok(0)
+        }
+
+        async fn pending_count(&self) -> StorageResult<u64> {
+            Ok(self.0.lock().unwrap().len() as u64)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Fixture {
+        Strategy(EnqueueStrategy),
+        PatternsAndLimit,
+        RegexOnly,
+        DepthLimit,
+        RequestCountLimit,
+        WithoutTransform,
+        WithTransform,
+        QueueDuplicate,
+    }
+
+    const FIXTURES: &[Fixture] = &[
+        Fixture::Strategy(EnqueueStrategy::All),
+        Fixture::Strategy(EnqueueStrategy::SameHostname),
+        Fixture::Strategy(EnqueueStrategy::SameDomain),
+        Fixture::Strategy(EnqueueStrategy::SameOrigin),
+        Fixture::PatternsAndLimit,
+        Fixture::RegexOnly,
+        Fixture::DepthLimit,
+        Fixture::RequestCountLimit,
+        Fixture::WithoutTransform,
+        Fixture::WithTransform,
+        Fixture::QueueDuplicate,
+    ];
+
+    #[tokio::test]
+    async fn optimized_pipeline_matches_pre_optimization_fixture_matrix() {
+        for fixture in FIXTURES {
+            let expected = run_fixture(*fixture, true)
+                .await
+                .unwrap_or_else(|error| panic!("naive {fixture:?} failed: {error}"));
+            let actual = run_fixture(*fixture, false)
+                .await
+                .unwrap_or_else(|error| panic!("optimized {fixture:?} failed: {error}"));
+            assert_results_equal(&actual, &expected, *fixture);
+        }
+    }
+
+    async fn run_fixture(
+        fixture: Fixture,
+        naive: bool,
+    ) -> Result<EnqueueResult, Box<dyn std::error::Error>> {
+        let policy = match fixture {
+            Fixture::DepthLimit => CrawlPolicy::new().max_crawl_depth(1),
+            Fixture::RequestCountLimit => CrawlPolicy::new().max_requests_per_crawl(1),
+            _ => CrawlPolicy::new(),
+        };
+        let queue = Arc::new(TestQueue::default());
+        let shared = Arc::new(CrawlerShared::new_with_policy(
+            queue.clone(),
+            EventBus::default(),
+            8,
+            Duration::from_secs(1),
+            Arc::new(AutoscaledPool::new(AutoscaledPoolOptions {
+                fixed_concurrency: Some(1),
+                ..Default::default()
+            })),
+            Some(Arc::new(policy)),
+        ));
+        let crawler = CrawlerHandle::new(Arc::downgrade(&shared));
+        let mut parent = Request::get("https://www.example.com:443/root").build()?;
+        if matches!(fixture, Fixture::DepthLimit) {
+            parent.crawl_depth = 1;
+        }
+        if matches!(fixture, Fixture::QueueDuplicate) {
+            let _ = queue
+                .add(
+                    Request::get("https://www.example.com/queued").build()?,
+                    AddOptions::default(),
+                )
+                .await?;
+        }
+
+        let linker = EnqueueLinker::new(crawler, &parent);
+        let options = match fixture {
+            Fixture::Strategy(strategy) => linker
+                .options()
+                .raw_urls([
+                    "https://www.example.com/same",
+                    "https://shop.example.com/sibling",
+                    "http://www.example.com/scheme",
+                    "https://outside.test/external",
+                    "mailto:test@example.com",
+                ])
+                .strategy(strategy),
+            Fixture::PatternsAndLimit => linker
+                .options()
+                .raw_urls([
+                    "/glob/one",
+                    "/glob/one",
+                    "/regex/two",
+                    "/glob/excluded",
+                    "/unmatched",
+                    "/glob/after-limit",
+                ])
+                .globs(["**/glob/*"])
+                .regex([Regex::new(r"/regex/two$")?])
+                .exclude([
+                    UrlPattern::from("**/glob/excluded"),
+                    UrlPattern::from(Regex::new(r"/never$")?),
+                ])
+                .limit(2),
+            Fixture::RegexOnly => linker
+                .options()
+                .raw_urls(["/regex/accepted", "/regex/rejected"])
+                .regex([Regex::new(r"/regex/accepted$")?]),
+            Fixture::DepthLimit => linker.options().raw_urls(["/too-deep", "/also-too-deep"]),
+            Fixture::RequestCountLimit => linker.options().raw_urls(["/first", "/over-count"]),
+            Fixture::WithoutTransform => linker
+                .options()
+                .raw_urls(["/plain", "/plain", "/second", "::bad::"])
+                .limit(3),
+            Fixture::WithTransform => linker
+                .options()
+                .raw_urls(["/transform", "/reject", "/collision"])
+                .transform(|request| {
+                    Box::pin(async move {
+                        match request.url.path() {
+                            "/reject" => TransformResult::Skip {
+                                reason: "fixture rejection".to_owned(),
+                            },
+                            "/transform" | "/collision" => {
+                                request.url =
+                                    Url::parse("https://www.example.com/transformed").unwrap();
+                                request.method = crate::request::Method::POST;
+                                TransformResult::Enqueue
+                            }
+                            _ => TransformResult::Enqueue,
+                        }
+                    })
+                }),
+            Fixture::QueueDuplicate => linker
+                .options()
+                .raw_urls(["/queued", "/fresh", "/fresh"])
+                .limit(3),
+        };
+
+        if naive {
+            naive_pre_optimization_send(options)
+                .await
+                .map_err(Into::into)
+        } else {
+            options.send().await.map_err(Into::into)
+        }
+    }
+
+    fn assert_results_equal(actual: &EnqueueResult, expected: &EnqueueResult, fixture: Fixture) {
+        assert_eq!(
+            actual.added.len(),
+            expected.added.len(),
+            "{fixture:?}: added length"
+        );
+        for (index, (actual, expected)) in actual.added.iter().zip(&expected.added).enumerate() {
+            assert_eq!(
+                actual.request_id, expected.request_id,
+                "{fixture:?}: added[{index}].request_id"
+            );
+            assert_eq!(
+                actual.unique_key, expected.unique_key,
+                "{fixture:?}: added[{index}].unique_key"
+            );
+            assert_eq!(
+                actual.was_already_present, expected.was_already_present,
+                "{fixture:?}: added[{index}].was_already_present"
+            );
+            assert_eq!(
+                actual.was_already_handled, expected.was_already_handled,
+                "{fixture:?}: added[{index}].was_already_handled"
+            );
+        }
+        assert_eq!(
+            actual.skipped.len(),
+            expected.skipped.len(),
+            "{fixture:?}: skipped length"
+        );
+        for (index, (actual, expected)) in actual.skipped.iter().zip(&expected.skipped).enumerate()
+        {
+            assert_eq!(
+                actual.url, expected.url,
+                "{fixture:?}: skipped[{index}].url"
+            );
+            assert_eq!(
+                actual.reason, expected.reason,
+                "{fixture:?}: skipped[{index}].reason"
+            );
+        }
+    }
+
+    // This intentionally mirrors the old implementation so the optimized pipeline is checked
+    // against its field ordering and skip behavior without putting reference code in production.
+    async fn naive_pre_optimization_send(
+        options: EnqueueLinksOptions<'_>,
+    ) -> Result<EnqueueResult, CrawlError> {
+        debug_assert!(options.selector.is_none());
+        let policy = options
+            .linker
+            .crawler
+            .crawl_policy()
+            .unwrap_or_else(|| Arc::new(CrawlPolicy::default()));
+        let strategy = options.strategy.unwrap_or(policy.strategy);
+        let compiled_globs = compile_include_patterns(options.globs)?;
+        let compiled_excludes = compile_patterns(options.exclude)?;
+        let has_globs = !compiled_globs.is_empty();
+        let has_regex = !options.regex.is_empty();
+        let mut skipped = Vec::new();
+        let mut candidates = Vec::with_capacity(options.candidates.len());
+        for candidate in options.candidates {
+            let (resolved, apply_strategy) = match candidate {
+                UrlCandidate::Absolute(url) => (Ok(url), false),
+                UrlCandidate::Raw { url, base } => {
+                    let base = base
+                        .as_ref()
+                        .or(options.base_url.as_ref())
+                        .unwrap_or(&options.linker.parent_url);
+                    (resolve_raw_url(base, &url).map_err(|_| url), true)
+                }
+            };
+            let url = match resolved {
+                Ok(candidate) => candidate,
+                Err(raw) => {
+                    report_skip(&policy, &mut skipped, raw, SkipReason::InvalidUrl);
+                    continue;
+                }
+            };
+            let url_text = url.to_string();
+            if apply_strategy && !strategy_allows(strategy, &options.linker.parent_url, &url) {
+                report_skip(
+                    &policy,
+                    &mut skipped,
+                    url_text,
+                    SkipReason::StrategyExcluded,
+                );
+                continue;
+            }
+            if let Some(reason) = first_exclusion(&compiled_excludes, &url_text) {
+                report_skip(&policy, &mut skipped, url_text, reason);
+                continue;
+            }
+            let include_override = compiled_globs
+                .iter()
+                .find(|pattern| pattern.matches(&url_text))
+                .map(CompiledInclude::overrides);
+            if has_globs || has_regex {
+                let regex_matches = options
+                    .regex
+                    .iter()
+                    .any(|pattern| pattern.is_match(&url_text));
+                if include_override.is_none() && !regex_matches {
+                    let reason = if has_globs {
+                        SkipReason::GlobExcluded
+                    } else {
+                        SkipReason::RegexExcluded
+                    };
+                    report_skip(&policy, &mut skipped, url_text, reason);
+                    continue;
+                }
+            }
+            candidates.push((url, include_override.unwrap_or_default()));
+        }
+
+        let mut seen = HashSet::new();
+        candidates.retain(|(url, _)| seen.insert(url.to_string()));
+        if let Some(limit) = options.limit {
+            candidates.truncate(limit);
+        }
+
+        let mut requests = Vec::with_capacity(candidates.len());
+        let mut admission_reservations = Vec::new();
+        let child_depth = options.linker.parent_depth.saturating_add(1);
+        for (url, overrides) in candidates {
+            let url_text = url.to_string();
+            let mut builder = Request::builder().url(url).crawl_depth(child_depth);
+            if let Some(label) = overrides.label.as_deref().or(options.label.as_deref()) {
+                builder = builder.label(label.to_owned());
+            }
+            if let Some(user_data) = overrides.user_data.as_ref().or(options.user_data.as_ref()) {
+                builder = builder.user_data(user_data.clone());
+            }
+            if let Some(method) = overrides.method {
+                builder = builder.method(method);
+            }
+            if let Some(headers) = overrides.headers {
+                builder = builder.headers(headers);
+            }
+            let mut request = match builder.build() {
+                Ok(request) => request,
+                Err(_) => {
+                    report_skip(&policy, &mut skipped, url_text, SkipReason::InvalidUrl);
+                    continue;
+                }
+            };
+            if let Some(limit) = policy.max_crawl_depth {
+                if child_depth > limit {
+                    report_skip(
+                        &policy,
+                        &mut skipped,
+                        url_text,
+                        SkipReason::MaxDepthExceeded {
+                            depth: child_depth,
+                            limit,
+                        },
+                    );
+                    continue;
+                }
+            }
+            let admission_reservation = if let Some(limit) = policy.max_requests_per_crawl {
+                match reserve_request_slot(&options.linker.crawler, limit).await? {
+                    Admission::Reserved(reservation) => Some(reservation),
+                    Admission::Untracked => None,
+                    Admission::Rejected => {
+                        report_skip(
+                            &policy,
+                            &mut skipped,
+                            url_text,
+                            SkipReason::MaxRequestsReached { limit },
+                        );
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            let pre_transform_unique_key = request.unique_key.clone();
+            if let Some(transform) = &options.transform {
+                match transform(&mut request).await {
+                    TransformResult::Enqueue => {}
+                    TransformResult::Skip { reason } => {
+                        report_skip(
+                            &policy,
+                            &mut skipped,
+                            url_text,
+                            SkipReason::TransformRejected { reason },
+                        );
+                        continue;
+                    }
+                }
+            }
+            if request.unique_key == pre_transform_unique_key {
+                request.unique_key = Request::compute_unique_key(
+                    &request.url,
+                    &request.method,
+                    request.body.as_ref(),
+                );
+                request.id = RequestId::from_unique_key(&request.unique_key);
+            }
+            requests.push(request);
+            admission_reservations.push(admission_reservation);
+        }
+
+        let request_urls: Vec<_> = requests
+            .iter()
+            .map(|request| request.url.to_string())
+            .collect();
+        let batch = options
+            .linker
+            .crawler
+            .add_requests_with_options(
+                requests,
+                AddOptions {
+                    forefront: options.forefront,
+                },
+            )
+            .await?
+            .wait()
+            .await?;
+        let mut added = Vec::new();
+        let mut admission_reservations = admission_reservations.into_iter();
+        for (index, request) in batch.processed.into_iter().enumerate() {
+            let admission_reservation = admission_reservations.next().flatten();
+            if request.was_already_present || request.was_already_handled {
+                let url = request_urls
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| request.unique_key.clone());
+                report_skip(&policy, &mut skipped, url, SkipReason::DuplicateUniqueKey);
+            } else {
+                if let Some(reservation) = admission_reservation {
+                    reservation.commit();
+                }
+                added.push(request);
+            }
+        }
+        Ok(EnqueueResult { added, skipped })
     }
 }

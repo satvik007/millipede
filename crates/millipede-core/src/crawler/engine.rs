@@ -3,6 +3,7 @@ use super::{
     RequestPrep,
 };
 use crate::{
+    antibot::{BlockAction, BlockPolicy},
     autoscale::AttemptOutcomeKind,
     errors::CrawlError,
     events::{CrawlerEvent, HandledRequest, RequestFinalState},
@@ -35,6 +36,7 @@ pub(crate) struct EngineOptions {
     /// Periodically wakes an idle dispatcher as a fallback for missed notifications.
     pub(crate) maybe_run_interval: Duration,
     pub(crate) retry_strategy: Option<Arc<dyn RetryStrategy>>,
+    pub(crate) block_policy: Arc<dyn BlockPolicy>,
     /// Stops scheduling new work after this many successful terminal requests.
     pub(crate) max_requests_per_crawl: Option<u64>,
 }
@@ -50,6 +52,7 @@ impl Default for EngineOptions {
             task_timeout: None,
             maybe_run_interval: Duration::from_millis(500),
             retry_strategy: None,
+            block_policy: Arc::new(crate::antibot::DefaultBlockPolicy),
             max_requests_per_crawl: None,
         }
     }
@@ -69,12 +72,14 @@ struct AttemptOutput {
     duration: Duration,
     request: Request,
     observation: AttemptObservation,
+    applied_overrides: AttemptOverrides,
 }
 
 struct SlotState {
     lease: Lease,
     abort: AbortHandle,
     started: Instant,
+    applied_overrides: AttemptOverrides,
 }
 
 struct DeferredStart {
@@ -225,6 +230,7 @@ impl<K: CrawlerKind> Engine<K> {
                     let slot = next_slot;
                     next_slot = next_slot.wrapping_add(1);
                     let started = Instant::now();
+                    let applied_overrides = entry.carried.clone();
                     let handle = self.spawn_attempt(entry.lease.request.clone(), entry.carried);
                     let abort = handle.abort_handle();
                     in_flight.push(Box::pin(async move { (slot, handle.await) }));
@@ -234,6 +240,7 @@ impl<K: CrawlerKind> Engine<K> {
                             lease: entry.lease,
                             abort,
                             started,
+                            applied_overrides,
                         },
                     );
                 }
@@ -382,7 +389,9 @@ impl<K: CrawlerKind> Engine<K> {
         let events = shared.events.clone();
         let request_handler_timeout = self.opts.request_handler_timeout;
         let task_timeout = self.opts.task_timeout;
+        let block_policy = Arc::clone(&self.opts.block_policy);
         tokio::spawn(async move {
+            let applied_overrides = carried.clone();
             let mut prep = RequestPrep { request };
             let started = Instant::now();
             let deadline = task_timeout.map(|timeout| started + timeout);
@@ -396,13 +405,12 @@ impl<K: CrawlerKind> Engine<K> {
             } else {
                 kind.before_request(&mut prep).await
             };
+            let request_arc = Arc::new(prep.request);
             if let Err(error) = before_result {
                 let error = Arc::new(error);
-                let request_owned = prep.request;
-                let request_arc = Arc::new(request_owned.clone());
                 if let Err(cleanup_error) = kind
                     .cleanup(RequestOutcome::ExecuteFailed {
-                        request: request_arc,
+                        request: Arc::clone(&request_arc),
                         error: error.clone(),
                     })
                     .await
@@ -412,17 +420,18 @@ impl<K: CrawlerKind> Engine<K> {
                 return AttemptOutput {
                     result: Err(error),
                     duration: started.elapsed(),
-                    request: request_owned,
+                    request: Arc::unwrap_or_clone(request_arc),
                     observation: AttemptObservation::default(),
+                    applied_overrides,
                 };
             }
-            let request_owned = prep.request;
-            let request_arc = Arc::new(request_owned.clone());
             let execute = kind.execute(RequestEnv {
-                request: request_arc.clone(),
+                request: Arc::clone(&request_arc),
                 crawler,
                 events: &events,
                 overrides: carried,
+                block_policy,
+                browser_promotion_available: false,
             });
             let execute_result = if let Some(deadline) = deadline {
                 match tokio::time::timeout_at(deadline, execute).await {
@@ -437,10 +446,22 @@ impl<K: CrawlerKind> Engine<K> {
             let mut ctx = match execute_result {
                 Ok(ctx) => ctx,
                 Err(error) => {
+                    let mut observation = kind.observe_error(&request_arc, &error);
+                    if let Some(failure) = error.block_failure() {
+                        observation.status = observation.status.or(failure.status);
+                        observation.session_id = observation
+                            .session_id
+                            .or_else(|| failure.session_id.clone());
+                        observation.proxy_info = observation
+                            .proxy_info
+                            .or_else(|| failure.proxy_info.clone());
+                        observation.response_bytes =
+                            observation.response_bytes.or(failure.response_bytes);
+                    }
                     let error = Arc::new(error);
                     if let Err(cleanup_error) = kind
                         .cleanup(RequestOutcome::ExecuteFailed {
-                            request: request_arc,
+                            request: Arc::clone(&request_arc),
                             error: error.clone(),
                         })
                         .await
@@ -450,8 +471,9 @@ impl<K: CrawlerKind> Engine<K> {
                     return AttemptOutput {
                         result: Err(error),
                         duration: started.elapsed(),
-                        request: request_owned,
-                        observation: AttemptObservation::default(),
+                        request: Arc::unwrap_or_clone(request_arc),
+                        observation,
+                        applied_overrides,
                     };
                 }
             };
@@ -519,8 +541,9 @@ impl<K: CrawlerKind> Engine<K> {
             AttemptOutput {
                 result,
                 duration: started.elapsed(),
-                request: request_owned,
+                request: Arc::unwrap_or_clone(request_arc),
                 observation,
+                applied_overrides,
             }
         })
     }
@@ -554,11 +577,12 @@ impl<K: CrawlerKind> Engine<K> {
             mut lease,
             abort: _,
             started,
+            applied_overrides: dispatched_overrides,
         } = slots
             .remove(&slot)
             .expect("completed task has a retained lease");
         let host = lease.request.url.host_str().map(str::to_owned);
-        let (result, duration, observation) = match joined {
+        let (result, duration, observation, applied_overrides) = match joined {
             Err(error) if error.is_cancelled() => {
                 self.shared
                     .queue
@@ -575,6 +599,7 @@ impl<K: CrawlerKind> Engine<K> {
                     )))),
                     started.elapsed(),
                     AttemptObservation::default(),
+                    dispatched_overrides,
                 )
             }
             Ok(output) => {
@@ -585,7 +610,12 @@ impl<K: CrawlerKind> Engine<K> {
                 lease.request = output.request;
                 lease.request.retry_count = retry_count;
                 lease.request.session_rotation_count = rotations;
-                (output.result, output.duration, output.observation)
+                (
+                    output.result,
+                    output.duration,
+                    output.observation,
+                    output.applied_overrides,
+                )
             }
         };
         let key = lease.request.unique_key.clone();
@@ -618,8 +648,10 @@ impl<K: CrawlerKind> Engine<K> {
                 lease.request.loaded_url = observation.loaded_url.clone();
                 lease.request.state = RequestState::Done;
                 lease.request.handled_at = Some(OffsetDateTime::now_utc());
-                let snapshot = Arc::new(lease.request.clone());
-                let retry_count = snapshot.retry_count;
+                let retry_count = lease.request.retry_count;
+                let snapshot_wanted = self.shared.events.subscriber_count() > 0
+                    || self.shared.results_tx.receiver_count() > 0;
+                let snapshot = snapshot_wanted.then(|| Arc::new(lease.request.clone()));
                 self.shared
                     .queue
                     .mark_handled(lease)
@@ -630,18 +662,20 @@ impl<K: CrawlerKind> Engine<K> {
                     observation.status.map(|status| status.as_u16()),
                     retry_count,
                 );
-                let handled = HandledRequest {
-                    request: snapshot,
-                    loaded_url: observation.loaded_url,
-                    outcome: RequestFinalState::Succeeded,
-                    response_status: observation.status,
-                    retry_count,
-                    duration: total,
-                };
-                self.shared
-                    .events
-                    .emit(CrawlerEvent::RequestFinished(handled.clone()));
-                let _ = self.shared.results_tx.send(handled);
+                if let Some(snapshot) = snapshot {
+                    let handled = HandledRequest {
+                        request: snapshot,
+                        loaded_url: observation.loaded_url,
+                        outcome: RequestFinalState::Succeeded,
+                        response_status: observation.status,
+                        retry_count,
+                        duration: total,
+                    };
+                    self.shared
+                        .events
+                        .emit(CrawlerEvent::RequestFinished(handled.clone()));
+                    let _ = self.shared.results_tx.send(handled);
+                }
                 Ok(())
             }
             Err(error) if error.is_critical() => {
@@ -658,7 +692,41 @@ impl<K: CrawlerKind> Engine<K> {
             Err(error) => {
                 let status = observation.status.or_else(|| error.http_status());
                 let mut strategy_rotates = None;
-                let eligible = if let Some(strategy) = &self.opts.retry_strategy {
+                let mut rotate_proxy = false;
+                let typed_block_backoff = error.block_failure().and_then(|_| error.retry_after());
+                let eligible = if let Some(failure) = error.block_failure() {
+                    if lease.request.no_retry || failure.mitigation_exhausted() {
+                        false
+                    } else {
+                        match failure.action {
+                            BlockAction::Retry => {
+                                lease.request.retry_count
+                                    < lease
+                                        .request
+                                        .max_retries
+                                        .unwrap_or(self.opts.max_request_retries)
+                            }
+                            BlockAction::RotateProxy => {
+                                rotate_proxy = true;
+                                lease.request.retry_count
+                                    < lease
+                                        .request
+                                        .max_retries
+                                        .unwrap_or(self.opts.max_request_retries)
+                            }
+                            BlockAction::RotateIdentity => {
+                                let has_identity = failure.session_id.is_some()
+                                    || observation.session_id.is_some()
+                                    || observation.retained_session().is_some();
+                                strategy_rotates = Some(has_identity);
+                                has_identity
+                                    && lease.request.session_rotation_count
+                                        < self.opts.max_session_rotations
+                            }
+                            BlockAction::PromoteBrowser | BlockAction::Fail => false,
+                        }
+                    }
+                } else if let Some(strategy) = &self.opts.retry_strategy {
                     if lease.request.no_retry {
                         false
                     } else {
@@ -667,10 +735,7 @@ impl<K: CrawlerKind> Engine<K> {
                             attempt: lease.request.retry_count,
                             status,
                             error: Some(&error),
-                            anti_bot: match &*error {
-                                CrawlError::AntiBotDetected { tech, .. } => Some(tech.clone()),
-                                _ => None,
-                            },
+                            anti_bot: error.anti_bot_technology().cloned(),
                             proxy_info: observation.proxy_info.as_ref(),
                             session_id: observation.session_id.as_ref(),
                             response_bytes: observation.response_bytes,
@@ -700,6 +765,7 @@ impl<K: CrawlerKind> Engine<K> {
                                     proxy_kind: directive.proxy_kind,
                                     user_agent_profile: directive.user_agent_profile,
                                     backoff: directive.backoff,
+                                    ..AttemptOverrides::default()
                                 },
                             );
                         }
@@ -729,6 +795,32 @@ impl<K: CrawlerKind> Engine<K> {
                     let rotates = strategy_rotates.unwrap_or_else(|| error.rotates_session());
                     if rotates {
                         lease.request.session_rotation_count += 1;
+                        let carried = overrides.entry(key.clone()).or_default();
+                        carried.session_id = None;
+                        carried.proxy_rotation = 0;
+                        if typed_block_backoff.is_some() {
+                            carried.backoff = typed_block_backoff;
+                        }
+                    } else {
+                        let retained_session = observation
+                            .session_id
+                            .clone()
+                            .or_else(|| {
+                                error
+                                    .block_failure()
+                                    .and_then(|failure| failure.session_id.clone())
+                            })
+                            .or_else(|| applied_overrides.session_id.clone());
+                        let carried = overrides.entry(key.clone()).or_default();
+                        carried.session_id = retained_session;
+                        carried.proxy_rotation = if rotate_proxy {
+                            applied_overrides.proxy_rotation.saturating_add(1)
+                        } else {
+                            applied_overrides.proxy_rotation
+                        };
+                        if error.block_failure().is_some() {
+                            carried.backoff = typed_block_backoff;
+                        }
                     }
                     self.shared
                         .queue
@@ -926,12 +1018,16 @@ mod tests {
     use super::*;
     use crate::memory_client::MemoryStorageClient;
     use crate::{
+        antibot::{BlockDetection, BlockExecution, BlockKind},
         autoscale::{
             AutoscaleMode, AutoscaledPool, AutoscaledPoolOptions, LoadSignal, LoadSnapshot,
         },
-        crawler::{BasicContext, BasicKind},
+        crawler::{BasicContext, BasicKind, Crawler},
+        errors::{AntiBotTech, BlockFailure},
         events::EventBus,
+        proxy::ProxyInfo,
         router::Router,
+        session::SessionId,
         statistics::STATISTICS_PERSIST_KEY,
         storage::{
             AddOptions, BatchAddHandle, LeaseId, QueueOpInfo, ReclaimOptions, RequestQueue,
@@ -939,7 +1035,7 @@ mod tests {
         },
     };
     use std::{
-        collections::HashSet,
+        collections::{HashSet, VecDeque},
         sync::{
             Mutex,
             atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -1527,6 +1623,407 @@ mod tests {
         assert!(started.load(Ordering::SeqCst) >= 2);
     }
 
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct BlockAttemptTrace {
+        retry_count: u32,
+        session_rotation_count: u32,
+        retained_session: Option<SessionId>,
+        proxy_rotation: u32,
+    }
+
+    struct TypedBlockKind {
+        actions: Mutex<VecDeque<BlockAction>>,
+        session_id: SessionId,
+        proxy_info: ProxyInfo,
+        traces: Arc<Mutex<Vec<BlockAttemptTrace>>>,
+        include_session: bool,
+    }
+
+    enum RetentionStep {
+        Block(BlockAction),
+        Retry,
+        Success,
+    }
+
+    struct StateRetentionKind {
+        steps: Mutex<VecDeque<RetentionStep>>,
+        session_id: SessionId,
+        traces: Arc<Mutex<Vec<BlockAttemptTrace>>>,
+    }
+
+    impl CrawlerKind for StateRetentionKind {
+        type Context = BasicContext;
+
+        fn execute<'a>(
+            &'a self,
+            env: RequestEnv<'a>,
+        ) -> BoxFuture<'a, Result<Self::Context, CrawlError>> {
+            Box::pin(async move {
+                self.traces.lock().unwrap().push(BlockAttemptTrace {
+                    retry_count: env.request.retry_count,
+                    session_rotation_count: env.request.session_rotation_count,
+                    retained_session: env.overrides.session_id.clone(),
+                    proxy_rotation: env.overrides.proxy_rotation,
+                });
+                match self.steps.lock().unwrap().pop_front() {
+                    Some(RetentionStep::Block(action)) => {
+                        let failure = BlockFailure::new(
+                            BlockDetection::new(BlockKind::AccessDenied, None),
+                            action,
+                            BlockExecution::Http,
+                        )
+                        .with_session_id(self.session_id.clone());
+                        Err(CrawlError::blocked(failure))
+                    }
+                    Some(RetentionStep::Retry) => Err(CrawlError::retry(anyhow::anyhow!(
+                        "retry without observation"
+                    ))),
+                    Some(RetentionStep::Success) => Ok(BasicContext {
+                        request: env.request,
+                        crawler: env.crawler,
+                    }),
+                    None => panic!("state-retention test exhausted its attempt script"),
+                }
+            })
+        }
+
+        fn cleanup(
+            &self,
+            _outcome: RequestOutcome<Self::Context>,
+        ) -> BoxFuture<'_, Result<(), CrawlError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    impl CrawlerKind for TypedBlockKind {
+        type Context = BasicContext;
+
+        fn execute<'a>(
+            &'a self,
+            env: RequestEnv<'a>,
+        ) -> BoxFuture<'a, Result<Self::Context, CrawlError>> {
+            Box::pin(async move {
+                self.traces.lock().unwrap().push(BlockAttemptTrace {
+                    retry_count: env.request.retry_count,
+                    session_rotation_count: env.request.session_rotation_count,
+                    retained_session: env.overrides.session_id.clone(),
+                    proxy_rotation: env.overrides.proxy_rotation,
+                });
+
+                let action = self.actions.lock().unwrap().pop_front();
+                if let Some(action) = action {
+                    let detection =
+                        BlockDetection::new(BlockKind::AccessDenied, Some(AntiBotTech::Cloudflare));
+                    let mut failure = BlockFailure::new(detection, action, BlockExecution::Http)
+                        .with_status(http::StatusCode::FORBIDDEN)
+                        .with_proxy_info(self.proxy_info.clone())
+                        .with_response_bytes(321);
+                    if self.include_session {
+                        failure = failure.with_session_id(self.session_id.clone());
+                    }
+                    return Err(CrawlError::Blocked(Box::new(failure)));
+                }
+
+                Ok(BasicContext {
+                    request: env.request,
+                    crawler: env.crawler,
+                })
+            })
+        }
+
+        fn cleanup(
+            &self,
+            _outcome: RequestOutcome<Self::Context>,
+        ) -> BoxFuture<'_, Result<(), CrawlError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    async fn engine_with_typed_block(
+        action: BlockAction,
+    ) -> (
+        Engine<TypedBlockKind>,
+        Arc<CrawlerShared>,
+        Arc<Mutex<Vec<BlockAttemptTrace>>>,
+        SessionId,
+        ProxyInfo,
+    ) {
+        let (basic, shared) =
+            engine_with(1, 1, |_ctx: BasicContext| async { Ok(()) }, |_| {}).await;
+        let session_id = SessionId::from("session-block-policy".to_owned());
+        let proxy_info = ProxyInfo::from_url(
+            url::Url::parse("http://proxy.example:8080").expect("proxy URL should be valid"),
+        )
+        .with_tier(1)
+        .with_session_id(session_id.clone());
+        let traces = Arc::new(Mutex::new(Vec::new()));
+        let engine = Engine {
+            kind: Arc::new(TypedBlockKind {
+                actions: Mutex::new(VecDeque::from([action])),
+                session_id: session_id.clone(),
+                proxy_info: proxy_info.clone(),
+                traces: Arc::clone(&traces),
+                include_session: true,
+            }),
+            handler: basic.handler,
+            failed_handler: None,
+            shared: Arc::clone(&shared),
+            kvs: None,
+            opts: basic.opts,
+        };
+        (engine, shared, traces, session_id, proxy_info)
+    }
+
+    async fn engine_with_retention_steps(
+        steps: impl IntoIterator<Item = RetentionStep>,
+        handler: impl RequestHandler<BasicContext>,
+    ) -> (
+        Engine<StateRetentionKind>,
+        Arc<CrawlerShared>,
+        Arc<Mutex<Vec<BlockAttemptTrace>>>,
+        SessionId,
+    ) {
+        let (basic, shared) = engine_with(1, 1, handler, |_| {}).await;
+        let session_id = SessionId::from("session-retained".to_owned());
+        let traces = Arc::new(Mutex::new(Vec::new()));
+        let engine = Engine {
+            kind: Arc::new(StateRetentionKind {
+                steps: Mutex::new(steps.into_iter().collect()),
+                session_id: session_id.clone(),
+                traces: Arc::clone(&traces),
+            }),
+            handler: basic.handler,
+            failed_handler: None,
+            shared: Arc::clone(&shared),
+            kvs: None,
+            opts: basic.opts,
+        };
+        (engine, shared, traces, session_id)
+    }
+
+    #[tokio::test]
+    async fn observation_free_retry_preserves_applied_session() {
+        let (mut engine, _, traces, session_id) = engine_with_retention_steps(
+            [
+                RetentionStep::Block(BlockAction::Retry),
+                RetentionStep::Retry,
+                RetentionStep::Success,
+            ],
+            |_ctx: BasicContext| async { Ok(()) },
+        )
+        .await;
+        engine.opts.max_request_retries = 2;
+
+        let stats = engine.run().await.unwrap();
+        let traces = traces.lock().unwrap();
+
+        assert_eq!(stats.requests_finished, 1);
+        assert_eq!(traces.len(), 3);
+        assert_eq!(traces[1].retained_session.as_ref(), Some(&session_id));
+        assert_eq!(traces[2].retained_session.as_ref(), Some(&session_id));
+    }
+
+    #[tokio::test]
+    async fn panicked_attempt_preserves_applied_session_and_proxy_rotation() {
+        let panic_once = Arc::new(AtomicBool::new(true));
+        let (mut engine, _, traces, session_id) = engine_with_retention_steps(
+            [
+                RetentionStep::Block(BlockAction::RotateProxy),
+                RetentionStep::Success,
+                RetentionStep::Success,
+            ],
+            {
+                let panic_once = Arc::clone(&panic_once);
+                move |_ctx: BasicContext| {
+                    let panic_once = Arc::clone(&panic_once);
+                    async move {
+                        if panic_once.swap(false, Ordering::SeqCst) {
+                            panic!("panic after overrides were applied");
+                        }
+                        Ok(())
+                    }
+                }
+            },
+        )
+        .await;
+        engine.opts.max_request_retries = 2;
+
+        let stats = engine.run().await.unwrap();
+        let traces = traces.lock().unwrap();
+
+        assert_eq!(stats.requests_finished, 1);
+        assert_eq!(traces.len(), 3);
+        assert_eq!(traces[1].retained_session.as_ref(), Some(&session_id));
+        assert_eq!(traces[2].retained_session.as_ref(), Some(&session_id));
+        assert_eq!(traces[1].proxy_rotation, 1);
+        assert_eq!(traces[2].proxy_rotation, 1);
+    }
+
+    #[tokio::test]
+    async fn typed_block_retry_retains_session_and_increments_retry_count() {
+        let (engine, shared, traces, session_id, _) =
+            engine_with_typed_block(BlockAction::Retry).await;
+        let mut results = shared.results_tx.subscribe();
+
+        let stats = engine.run().await.unwrap();
+        let result = results.recv().await.unwrap();
+        let traces = traces.lock().unwrap();
+
+        assert_eq!(traces.len(), 2);
+        assert_eq!(traces[0].retained_session, None);
+        assert_eq!(traces[1].retry_count, 1);
+        assert_eq!(traces[1].session_rotation_count, 0);
+        assert_eq!(traces[1].retained_session.as_ref(), Some(&session_id));
+        assert_eq!(traces[1].proxy_rotation, 0);
+        assert_eq!(result.retry_count, 1);
+        assert_eq!(result.request.session_rotation_count, 0);
+        assert_eq!(stats.requests_retries, 1);
+        assert_eq!(stats.requests_finished, 1);
+    }
+
+    #[tokio::test]
+    async fn typed_block_rotate_proxy_retains_session_and_marks_next_attempt() {
+        let (engine, shared, traces, session_id, _) =
+            engine_with_typed_block(BlockAction::RotateProxy).await;
+        let mut results = shared.results_tx.subscribe();
+
+        let stats = engine.run().await.unwrap();
+        let result = results.recv().await.unwrap();
+        let traces = traces.lock().unwrap();
+
+        assert_eq!(traces.len(), 2);
+        assert_eq!(traces[1].retry_count, 1);
+        assert_eq!(traces[1].session_rotation_count, 0);
+        assert_eq!(traces[1].retained_session.as_ref(), Some(&session_id));
+        assert_eq!(traces[1].proxy_rotation, 1);
+        assert_eq!(result.retry_count, 1);
+        assert_eq!(result.request.session_rotation_count, 0);
+        assert_eq!(stats.requests_retries, 1);
+    }
+
+    #[tokio::test]
+    async fn typed_block_proxy_rotation_generation_persists_across_mixed_retries() {
+        let (mut engine, shared, traces, _, _) = engine_with_typed_block(BlockAction::Retry).await;
+        engine.kind = Arc::new(TypedBlockKind {
+            actions: Mutex::new(VecDeque::from([
+                BlockAction::Retry,
+                BlockAction::RotateProxy,
+                BlockAction::Retry,
+                BlockAction::RotateProxy,
+            ])),
+            session_id: SessionId::from("session-block-policy".to_owned()),
+            proxy_info: ProxyInfo::from_url(
+                url::Url::parse("http://proxy.example:8080").expect("proxy URL should be valid"),
+            ),
+            traces: Arc::clone(&traces),
+            include_session: true,
+        });
+        engine.opts.max_request_retries = 4;
+        let mut results = shared.results_tx.subscribe();
+
+        let stats = engine.run().await.unwrap();
+        let result = results.recv().await.unwrap();
+        let generations = traces
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|trace| trace.proxy_rotation)
+            .collect::<Vec<_>>();
+
+        assert_eq!(generations, vec![0, 0, 1, 1, 2]);
+        assert_eq!(result.retry_count, 4);
+        assert_eq!(result.request.session_rotation_count, 0);
+        assert_eq!(stats.requests_retries, 4);
+        assert_eq!(stats.requests_finished, 1);
+    }
+
+    #[tokio::test]
+    async fn typed_identity_rotation_without_an_identity_is_terminal() {
+        let (mut engine, shared, traces, session_id, proxy_info) =
+            engine_with_typed_block(BlockAction::RotateIdentity).await;
+        engine.kind = Arc::new(TypedBlockKind {
+            actions: Mutex::new(VecDeque::from([BlockAction::RotateIdentity])),
+            session_id,
+            proxy_info,
+            traces: Arc::clone(&traces),
+            include_session: false,
+        });
+        let mut results = shared.results_tx.subscribe();
+
+        let stats = engine.run().await.unwrap();
+        let result = results.recv().await.unwrap();
+
+        assert_eq!(traces.lock().unwrap().len(), 1);
+        assert_eq!(result.outcome, RequestFinalState::Failed);
+        assert_eq!(result.retry_count, 0);
+        assert_eq!(result.request.session_rotation_count, 0);
+        assert_eq!(stats.requests_retries, 0);
+        assert_eq!(stats.requests_failed, 1);
+    }
+
+    #[tokio::test]
+    async fn typed_block_rotate_identity_clears_session_and_uses_rotation_budget() {
+        let (engine, shared, traces, _, _) =
+            engine_with_typed_block(BlockAction::RotateIdentity).await;
+        let mut results = shared.results_tx.subscribe();
+
+        let stats = engine.run().await.unwrap();
+        let result = results.recv().await.unwrap();
+        let traces = traces.lock().unwrap();
+
+        assert_eq!(traces.len(), 2);
+        assert_eq!(traces[1].retry_count, 0);
+        assert_eq!(traces[1].session_rotation_count, 1);
+        assert_eq!(traces[1].retained_session, None);
+        assert_eq!(traces[1].proxy_rotation, 0);
+        assert_eq!(result.retry_count, 0);
+        assert_eq!(result.request.session_rotation_count, 1);
+        assert_eq!(stats.requests_retries, 1);
+    }
+
+    #[tokio::test]
+    async fn typed_block_fail_is_terminal_and_preserves_failed_execute_metadata() {
+        let (mut engine, shared, traces, session_id, proxy_info) =
+            engine_with_typed_block(BlockAction::Fail).await;
+        let captured = Arc::new(Mutex::new(None));
+        let failed = Arc::clone(&captured);
+        engine.failed_handler = Some(Arc::new(move |ctx: FailedRequestContext| {
+            let failed = Arc::clone(&failed);
+            async move {
+                let failure = ctx
+                    .error
+                    .block_failure()
+                    .expect("failed handler should receive typed block metadata")
+                    .clone();
+                *failed.lock().unwrap() = Some((failure, ctx.retry_count));
+                Ok(())
+            }
+        }));
+        let mut results = shared.results_tx.subscribe();
+
+        let stats = engine.run().await.unwrap();
+        let result = results.recv().await.unwrap();
+        let traces = traces.lock().unwrap();
+        let captured = captured.lock().unwrap();
+        let (failure, failed_retry_count) = captured
+            .as_ref()
+            .expect("failed handler should run exactly once");
+
+        assert_eq!(traces.len(), 1);
+        assert_eq!(failure.action, BlockAction::Fail);
+        assert_eq!(failure.status, Some(http::StatusCode::FORBIDDEN));
+        assert_eq!(failure.session_id.as_ref(), Some(&session_id));
+        assert_eq!(failure.proxy_info.as_ref(), Some(&proxy_info));
+        assert_eq!(failure.response_bytes, Some(321));
+        assert_eq!(failure.execution, BlockExecution::Http);
+        assert_eq!(*failed_retry_count, 0);
+        assert_eq!(result.outcome, RequestFinalState::Failed);
+        assert_eq!(result.response_status, Some(http::StatusCode::FORBIDDEN));
+        assert_eq!(result.retry_count, 0);
+        assert_eq!(stats.requests_failed, 1);
+        assert_eq!(stats.requests_retries, 0);
+    }
+
     #[tokio::test]
     async fn retry_increments_retry_count() {
         let (engine, shared) = engine_with(
@@ -1627,6 +2124,40 @@ mod tests {
                 RequestFinalState::Failed
             );
         }
+    }
+
+    #[tokio::test]
+    async fn failed_handler_runs_with_zero_subscribers() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (mut engine, shared) = engine_with(
+            3,
+            2,
+            |_ctx: BasicContext| async {
+                Err(CrawlError::non_retryable(anyhow::anyhow!("permanent")))
+            },
+            |_| {},
+        )
+        .await;
+        let captured = Arc::clone(&calls);
+        engine.failed_handler = Some(Arc::new(move |ctx: FailedRequestContext| {
+            let captured = Arc::clone(&captured);
+            async move {
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(ctx.request.unique_key.clone());
+                Ok(())
+            }
+        }));
+        assert_eq!(shared.events.subscriber_count(), 0);
+        assert_eq!(shared.results_tx.receiver_count(), 0);
+
+        let stats = engine.run().await.unwrap();
+
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls.iter().collect::<HashSet<_>>().len(), 3);
+        assert_eq!(stats.requests_failed, 3);
     }
 
     #[tokio::test]
@@ -2192,6 +2723,46 @@ mod tests {
             results.try_recv(),
             Err(tokio::sync::broadcast::error::TryRecvError::Empty)
                 | Err(tokio::sync::broadcast::error::TryRecvError::Closed)
+        ));
+    }
+
+    #[tokio::test]
+    async fn pre_run_results_subscriber_receives_every_handled_request() {
+        const REQUESTS: usize = 32;
+
+        let crawler = Crawler::builder(BasicKind)
+            .storage_client(Arc::new(MemoryStorageClient::new()))
+            .request_handler(|_ctx: BasicContext| async { Ok(()) })
+            .max_concurrency(4)
+            .build()
+            .await
+            .unwrap();
+        let start_requests = (0..REQUESTS)
+            .map(|index| {
+                Request::get(format!("https://example.invalid/pre-run/{index}"))
+                    .build()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let expected_keys = start_requests
+            .iter()
+            .map(|request| request.unique_key.clone())
+            .collect::<HashSet<_>>();
+        let mut results = crawler.results();
+
+        let stats = crawler.run(start_requests).await.unwrap();
+
+        let mut received_keys = HashSet::new();
+        for _ in 0..REQUESTS {
+            let result = results.recv().await.unwrap();
+            assert_eq!(result.outcome, RequestFinalState::Succeeded);
+            assert!(received_keys.insert(result.request.unique_key.clone()));
+        }
+        assert_eq!(received_keys, expected_keys);
+        assert_eq!(stats.requests_finished, REQUESTS as u64);
+        assert!(matches!(
+            results.try_recv(),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty)
         ));
     }
 

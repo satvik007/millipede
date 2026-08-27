@@ -16,6 +16,8 @@ Body: Build a post-1.0 `millipede-cli` scaffolder for commands such as `milliped
 
 ## TRACKED-3: Implement a Redis-backed `RequestQueue`
 
+Status: promoted into [Roadmap 2.0](./ROADMAP-2.0.md) release 0.6.
+
 Labels: `enhancement`, `storage`, `distributed`, `post-1.0`
 
 Body: Add a Redis-backed implementation of the lease-based `RequestQueue` contract described in `docs/INTERFACE.md` §8.1 and tracked in §22. It must preserve deduplication and correctly implement lease expiry, renewal, reclaim, abandon, and handled transitions across multiple processes. The implementation would land in a dedicated crate such as `crates/millipede-storage-redis/`, against the traits in `crates/millipede-core/src/storage/queue.rs`.
@@ -46,11 +48,17 @@ Body: Create the independently versioned `millipede-extras` crate according to `
 
 ## TRACKED-8: Add TLS-level fingerprinting through an alternate `HttpClient`
 
+Status: promoted into [Roadmap 2.0](./ROADMAP-2.0.md) release 0.3. Release 0.2 reserves the
+session-stable transport-profile key but does not implement transport impersonation.
+
 Labels: `enhancement`, `http`, `fingerprinting`, `post-1.0`
 
 Body: Evaluate and implement an alternate `HttpClient` backend that provides TLS-level fingerprint impersonation rather than only header and browser-context consistency. The backend must honor the stable abstraction and response semantics in `docs/INTERFACE.md` §9 and the explicit limitation in §21. The implementation should land in a dedicated backend crate, integrating with `crates/millipede-core/src/http_client.rs` rather than weakening the default client or custom TLS verification.
 
 ## TRACKED-9: Add WebDriver BiDi and Playwright-style browser providers
+
+Status: the Millipede-focused Rustwright provider is promoted into
+[Roadmap 2.0](./ROADMAP-2.0.md) release 0.3; broader WebDriver BiDi/provider parity remains deferred.
 
 Labels: `enhancement`, `browser`, `providers`, `post-1.0`
 

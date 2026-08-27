@@ -55,6 +55,11 @@ enum Cmd {
         /// One trial per engine, validation only; never publishable.
         #[arg(long)]
         quick: bool,
+        /// Comma-separated engine filter (e.g. `--engines millipede,baseline`);
+        /// composes with --scenario/--quick. External runners are only
+        /// prepared when the filtered set needs them.
+        #[arg(long, value_delimiter = ',')]
+        engines: Option<Vec<Engine>>,
         /// Also run clearly-labelled sensitivity rows (not implemented in the
         /// scaffold; reserved for M-http-raw per PLAN.md §7).
         #[arg(long)]
@@ -92,6 +97,14 @@ enum Cmd {
         /// Path to samples.jsonl.
         samples: PathBuf,
     },
+    /// Compare two runs: per-(scenario, engine) before/after medians with
+    /// deltas, for validating a perf change against a saved baseline run.
+    Compare {
+        /// Baseline run's samples.jsonl (from target/results/).
+        before: PathBuf,
+        /// Candidate run's samples.jsonl.
+        after: PathBuf,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -103,6 +116,7 @@ fn main() -> anyhow::Result<()> {
             runtime_workers,
             depth,
             quick,
+            engines,
             sensitivity,
             out,
         } => cmd_orchestrate(OrchestrateArgs {
@@ -112,6 +126,7 @@ fn main() -> anyhow::Result<()> {
             runtime_workers,
             depth,
             quick,
+            engines,
             sensitivity,
             out,
         }),
@@ -134,6 +149,10 @@ fn main() -> anyhow::Result<()> {
             depth,
         ),
         Cmd::Report { samples } => cmd_report(&samples),
+        Cmd::Compare { before, after } => {
+            print!("{}", report::compare(&before, &after)?);
+            Ok(())
+        }
     }
 }
 
@@ -183,15 +202,20 @@ fn cmd_run(
     let usage = measure::self_usage()?;
 
     let mut validation_errors = Vec::new();
-    let (pages, bytes_decoded) = match outcome {
+    let (pages, bytes_decoded, phases) = match outcome {
         Ok(outcome) => {
             validation_errors.extend(outcome.errors.iter().cloned());
             validate_outcome(engine, &spec.expected, &outcome, &mut validation_errors);
-            (outcome.pages, outcome.bytes_decoded)
+            let phases = outcome
+                .phases
+                .as_ref()
+                .map(serde_json::to_value)
+                .transpose()?;
+            (outcome.pages, outcome.bytes_decoded, phases)
         }
         Err(err) => {
             validation_errors.push(format!("engine error: {err:#}"));
-            (0, 0)
+            (0, 0, None)
         }
     };
 
@@ -216,6 +240,7 @@ fn cmd_run(
         cpu_sys_ms: usage.cpu_sys_ms.saturating_sub(ready_usage.cpu_sys_ms),
         valid: validation_errors.is_empty(),
         validation_errors,
+        phases,
     };
     println!("{}", serde_json::to_string(&sample)?);
     Ok(())
@@ -278,12 +303,88 @@ struct OrchestrateArgs {
     runtime_workers: usize,
     depth: Option<u32>,
     quick: bool,
+    engines: Option<Vec<Engine>>,
     sensitivity: bool,
     out: Option<PathBuf>,
 }
 
+/// The engines a scenario runs, before the `--engines` filter and the
+/// spider-N/A check: the interleaving order for the throughput matrix, or the
+/// millipede mode pair for the `conformance` parity gate (which is a
+/// correctness gate, not a perf row — cross-language engines discover
+/// different link sets on adversarial HTML by design, and the baseline has no
+/// frontier to validate).
+fn scenario_engines(name: &str) -> &'static [Engine] {
+    if name == "conformance" {
+        // Every trial pair validates EagerDom and Adaptive against the same
+        // simulated frontier digest (the Phase-2 default-flip gate).
+        &[Engine::Millipede, Engine::MillipedeAdaptive]
+    } else {
+        &[
+            Engine::Millipede,
+            Engine::Spider,
+            Engine::Gocolly,
+            Engine::Crawlee,
+            Engine::Baseline,
+        ]
+    }
+}
+
+/// Applies the `--engines` filter to a scenario's engine list.
+///
+/// `millipede-adaptive` is in the conformance scenario's default pair but no
+/// throughput scenario's default list. An EXPLICIT `--engines` request for it
+/// is honored on any scenario so ad-hoc mode comparisons stay possible
+/// without editing the registry.
+fn filtered_engines(name: &str, filter: Option<&[Engine]>) -> Vec<Engine> {
+    let mut engines: Vec<Engine> = scenario_engines(name)
+        .iter()
+        .copied()
+        .filter(|engine| filter.is_none_or(|allowed| allowed.contains(engine)))
+        .collect();
+    if let Some(allowed) = filter
+        && allowed.contains(&Engine::MillipedeAdaptive)
+        && !engines.contains(&Engine::MillipedeAdaptive)
+    {
+        engines.push(Engine::MillipedeAdaptive);
+    }
+    engines
+}
+
+/// Rejects `--engines` filters that would silently degrade the conformance
+/// parity gate to a single mode. The gate only means something when BOTH
+/// `millipede` and `millipede-adaptive` run against the same digest; the one
+/// sanctioned exception is an EXPLICIT single-mode request (exactly
+/// `--engines millipede` or `--engines millipede-adaptive`) for ad-hoc
+/// debugging — anything else that drops half the pair is an error, not a
+/// quietly weaker gate.
+fn ensure_conformance_pair(name: &str, filter: Option<&[Engine]>) -> anyhow::Result<()> {
+    if name != "conformance" {
+        return Ok(());
+    }
+    let Some(filter) = filter else {
+        return Ok(()); // unfiltered: the full pair runs
+    };
+    if let [only @ (Engine::Millipede | Engine::MillipedeAdaptive)] = filter {
+        eprintln!(
+            "[conformance] explicit single-mode run (--engines {}): digest still \
+validated, but this is NOT the cross-mode parity gate",
+            only.as_str()
+        );
+        return Ok(());
+    }
+    let engines = filtered_engines(name, Some(filter));
+    anyhow::ensure!(
+        engines.contains(&Engine::Millipede) && engines.contains(&Engine::MillipedeAdaptive),
+        "--engines filter would degrade the conformance parity gate to a single \
+millipede mode; run both `millipede` and `millipede-adaptive` (or omit the \
+filter), or request exactly one of them (`--engines millipede` / \
+`--engines millipede-adaptive`) for ad-hoc single-mode debugging"
+    );
+    Ok(())
+}
+
 fn cmd_orchestrate(args: OrchestrateArgs) -> anyhow::Result<()> {
-    let external = prepare_external_runners()?;
     let names: Vec<&str> = if args.scenario == "all" {
         scenarios::ALL.to_vec()
     } else {
@@ -291,7 +392,7 @@ fn cmd_orchestrate(args: OrchestrateArgs) -> anyhow::Result<()> {
         scenarios::build(&args.scenario, "probe", args.depth)
             .map(|_| ())
             .or_else(|err| {
-                if scenarios::ALL.contains(&args.scenario.as_str()) {
+                if scenarios::is_known(&args.scenario) {
                     Ok(()) // known name; probe may fail for stub/depth reasons later
                 } else {
                     Err(err)
@@ -300,10 +401,29 @@ fn cmd_orchestrate(args: OrchestrateArgs) -> anyhow::Result<()> {
         vec![
             scenarios::ALL
                 .iter()
+                .chain(scenarios::EXTRA)
                 .copied()
                 .find(|n| *n == args.scenario)
                 .context("scenario name not in registry")?,
         ]
+    };
+    for name in &names {
+        anyhow::ensure!(
+            !filtered_engines(name, args.engines.as_deref()).is_empty(),
+            "--engines filter leaves no engines for scenario `{name}`"
+        );
+        ensure_conformance_pair(name, args.engines.as_deref())?;
+    }
+    // Only prepare the Go/Node runners when a filtered scenario needs them.
+    let needs_external = names.iter().any(|name| {
+        filtered_engines(name, args.engines.as_deref())
+            .iter()
+            .any(|e| matches!(e, Engine::Gocolly | Engine::Crawlee))
+    });
+    let external = if needs_external {
+        Some(prepare_external_runners()?)
+    } else {
+        None
     };
     if args.sensitivity {
         eprintln!(
@@ -339,7 +459,7 @@ not implemented in the scaffold (PLAN.md §7)."
             &args,
             iters,
             &exe,
-            &external,
+            external.as_ref(),
             &mut samples_file,
             &mut suite_failures,
         ))?;
@@ -391,7 +511,7 @@ async fn run_scenario(
     args: &OrchestrateArgs,
     iters: usize,
     exe: &std::path::Path,
-    external: &ExternalRunners,
+    external: Option<&ExternalRunners>,
     samples_file: &mut std::fs::File,
     suite_failures: &mut Vec<String>,
 ) -> anyhow::Result<()> {
@@ -430,13 +550,7 @@ async fn run_scenario(
     warm_up(&root_url).await?;
     server.state.snapshot_and_reset();
 
-    let engines_order = [
-        Engine::Millipede,
-        Engine::Spider,
-        Engine::Gocolly,
-        Engine::Crawlee,
-        Engine::Baseline,
-    ];
+    let engines_order = filtered_engines(name, args.engines.as_deref());
     let child_timeout = Duration::from_secs(600);
     // Some scenarios are impossible for spider by construction (e.g. its SSRF
     // guard vs loopback redirects); report N/A instead of a doomed row.
@@ -456,6 +570,10 @@ async fn run_scenario(
         .into_iter()
         .filter(|&engine| runs_engine(engine))
         .collect();
+    anyhow::ensure!(
+        !active_engines.is_empty(),
+        "[{name}] no engines left to run (filter/N-A exclusions)"
+    );
 
     // One unmeasured warm-up run per engine (skipped in --quick).
     if !args.quick {
@@ -614,7 +732,7 @@ fn child_command(
     args: &OrchestrateArgs,
     nonce: &str,
     rust_exe: &std::path::Path,
-    external: &ExternalRunners,
+    external: Option<&ExternalRunners>,
 ) -> ChildCommand {
     let mut common = vec![
         "--scenario".to_owned(),
@@ -634,7 +752,7 @@ fn child_command(
         common.push(depth.to_string());
     }
     match engine {
-        Engine::Millipede | Engine::Spider | Engine::Baseline => {
+        Engine::Millipede | Engine::MillipedeAdaptive | Engine::Spider | Engine::Baseline => {
             let mut rust_args = vec!["run".to_owned()];
             rust_args.extend(common);
             rust_args.extend(["--engine".to_owned(), engine.as_str().to_owned()]);
@@ -644,11 +762,20 @@ fn child_command(
             }
         }
         Engine::Gocolly => ChildCommand {
-            program: external.gocolly.clone(),
+            program: external
+                .expect("gocolly selected, so the runners were prepared")
+                .gocolly
+                .clone(),
             args: common,
         },
         Engine::Crawlee => {
-            let mut node_args = vec![external.crawlee.display().to_string()];
+            let mut node_args = vec![
+                external
+                    .expect("crawlee selected, so the runners were prepared")
+                    .crawlee
+                    .display()
+                    .to_string(),
+            ];
             node_args.extend(common);
             ChildCommand {
                 program: PathBuf::from("node"),

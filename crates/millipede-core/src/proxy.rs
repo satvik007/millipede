@@ -1,21 +1,27 @@
 //! Proxy configuration and rotation.
 //!
 //! Tiered configurations implement a simplified Crawlee-compatible policy: blocking escalates a
-//! domain, periodic requests probe the next lower tier, and a `None` slot explicitly means a direct
-//! request without a proxy.
+//! domain, successful reports unlock an exact lower-tier recovery probe, and a `None` slot
+//! explicitly means a direct request without a proxy.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fmt,
     sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex, Weak,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
 };
 
 use url::Url;
 
-use crate::{errors::CrawlError, request::Request, session::SessionId};
+use crate::{errors::CrawlError, request::Request, session::SessionId, stable::stable_fnv1a_index};
+
+static NEXT_PROXY_CONFIGURATION_ID: AtomicU64 = AtomicU64::new(1);
+
+const DEFAULT_PROBE_AFTER_SUCCESSES: u32 = 20;
+const DEFAULT_MAX_DOMAINS: usize = 1_024;
+const DEFAULT_HISTORY_CAPACITY: usize = 32;
 
 /// Selection policy for a static proxy list.
 ///
@@ -72,6 +78,202 @@ impl<'a> ProxyResolveContext<'a> {
     }
 }
 
+/// Per-selection controls that do not change the borrowed resolution context.
+///
+/// A proxy rotation generation of zero keeps a session on its stable endpoint. Incrementing the
+/// generation explicitly selects another endpoint when the chosen tier contains one.
+///
+/// ```
+/// use millipede_core::proxy::ProxySelectionOptions;
+/// let options = ProxySelectionOptions::new().proxy_rotation(2);
+/// assert_eq!(options.proxy_rotation, 2);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ProxySelectionOptions {
+    /// Explicit proxy rotation generation for this selection.
+    pub proxy_rotation: u32,
+}
+
+impl ProxySelectionOptions {
+    /// Creates default selection options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the explicit proxy rotation generation.
+    pub fn proxy_rotation(mut self, value: u32) -> Self {
+        self.proxy_rotation = value;
+        self
+    }
+}
+
+/// Behavior after a blocked or unusable selection has reached the highest usable tier.
+///
+/// ```
+/// use millipede_core::proxy::ProxyExhaustionPolicy;
+/// assert_eq!(
+///     ProxyExhaustionPolicy::default(),
+///     ProxyExhaustionPolicy::ReuseHighest
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProxyExhaustionPolicy {
+    /// Report exhaustion but keep serving the highest usable tier, allowing later recovery probes.
+    #[default]
+    ReuseHighest,
+    /// Mark the domain exhausted so later selections expose an unavailable result.
+    MarkExhausted,
+}
+
+/// Bounded state and recovery controls for tiered proxy selection.
+///
+/// Zero probe and domain limits are normalized to one. A zero history capacity disables retained
+/// outcome history.
+///
+/// ```
+/// use millipede_core::proxy::{ProxyExhaustionPolicy, TieredProxyOptions};
+/// let options = TieredProxyOptions::new()
+///     .probe_after_successes(5)
+///     .max_domains(100)
+///     .history_capacity(8)
+///     .exhaustion_policy(ProxyExhaustionPolicy::MarkExhausted);
+/// assert_eq!(options.max_domains, 100);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+#[must_use = "tiered proxy options do nothing unless installed on a configuration"]
+pub struct TieredProxyOptions {
+    /// Successful reports required before trying the next lower usable tier.
+    pub probe_after_successes: u32,
+    /// Maximum number of retained per-domain state entries.
+    pub max_domains: usize,
+    /// Maximum number of recent outcomes retained per domain.
+    pub history_capacity: usize,
+    /// Behavior after the highest usable tier reports a block or transport failure.
+    pub exhaustion_policy: ProxyExhaustionPolicy,
+}
+
+impl Default for TieredProxyOptions {
+    fn default() -> Self {
+        Self {
+            probe_after_successes: DEFAULT_PROBE_AFTER_SUCCESSES,
+            max_domains: DEFAULT_MAX_DOMAINS,
+            history_capacity: DEFAULT_HISTORY_CAPACITY,
+            exhaustion_policy: ProxyExhaustionPolicy::default(),
+        }
+    }
+}
+
+impl TieredProxyOptions {
+    /// Creates default bounded tier options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the successful-report threshold for a lower-tier recovery probe.
+    pub fn probe_after_successes(mut self, value: u32) -> Self {
+        self.probe_after_successes = value.max(1);
+        self
+    }
+
+    /// Sets the maximum number of retained domains.
+    pub fn max_domains(mut self, value: usize) -> Self {
+        self.max_domains = value.max(1);
+        self
+    }
+
+    /// Sets the retained outcome count per domain. Zero disables history.
+    pub fn history_capacity(mut self, value: usize) -> Self {
+        self.history_capacity = value;
+        self
+    }
+
+    /// Sets highest-tier exhaustion behavior.
+    pub fn exhaustion_policy(mut self, value: ProxyExhaustionPolicy) -> Self {
+        self.exhaustion_policy = value;
+        self
+    }
+
+    fn normalized(mut self) -> Self {
+        self.probe_after_successes = self.probe_after_successes.max(1);
+        self.max_domains = self.max_domains.max(1);
+        self
+    }
+}
+
+/// Result reported for an exact proxy selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProxyOutcome {
+    /// The selected route completed successfully.
+    Success,
+    /// The selected route received a blocking response.
+    Blocked,
+    /// The selected proxy could not transport the request.
+    TransportFailure,
+    /// The route was not meaningfully evaluated and must not affect learning.
+    ///
+    /// This consumes exact feedback and releases a pending recovery probe without counting a
+    /// success, escalating a tier, or committing recovery.
+    Abandoned,
+}
+
+/// Controls whether exact proxy feedback may change the tier state machine.
+///
+/// Outcomes are always consumed exactly once. [`Self::RecordOnly`] retains factual feedback and
+/// updates the consecutive-success window, but leaves the active tier and exhaustion state alone.
+/// This lets an anti-block policy decide independently whether an observed block should rotate the
+/// proxy route.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProxyFeedbackDisposition {
+    /// Apply the normal escalation, recovery, and exhaustion transitions for the outcome.
+    #[default]
+    ApplyTransition,
+    /// Record the outcome without escalating, recovering, or exhausting the domain.
+    RecordOnly,
+}
+
+/// State-machine effect of reporting an exact selection outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProxyFeedbackResult {
+    /// The outcome was retained without changing tiers.
+    Recorded,
+    /// The domain moved to a higher usable tier.
+    Escalated {
+        /// Previously active tier.
+        from_tier: u8,
+        /// Newly active tier.
+        to_tier: u8,
+    },
+    /// An exact lower-tier probe succeeded and became active.
+    Recovered {
+        /// Previously active tier.
+        from_tier: u8,
+        /// Newly active tier.
+        to_tier: u8,
+    },
+    /// No higher usable tier remained.
+    Exhausted {
+        /// Highest usable tier reached, when the configuration had one.
+        tier: Option<u8>,
+    },
+    /// The domain has no selectable route under its configured exhaustion policy.
+    Unavailable {
+        /// Last usable tier, when the configuration had one.
+        tier: Option<u8>,
+    },
+    /// This cloned token had already reported an outcome.
+    Duplicate,
+    /// The selection no longer belongs to the domain's current state generation.
+    Stale,
+    /// The token belongs to another proxy configuration.
+    Foreign,
+}
+
 /// Asynchronous custom proxy URL resolver.
 ///
 /// ```
@@ -86,6 +288,20 @@ impl<'a> ProxyResolveContext<'a> {
 pub trait ProxyResolver: Send + Sync + 'static {
     /// Resolves a proxy URL or chooses a direct request with `None`.
     async fn resolve(&self, ctx: ProxyResolveContext<'_>) -> Result<Option<Url>, CrawlError>;
+
+    /// Resolves a route with per-selection controls.
+    ///
+    /// Existing resolvers remain compatible through the default implementation. Resolvers that
+    /// support [`BlockAction::RotateProxy`](crate::antibot::BlockAction::RotateProxy) should use
+    /// `options.proxy_rotation` as a persistent generation and keep generation zero stable.
+    async fn resolve_with_options(
+        &self,
+        ctx: ProxyResolveContext<'_>,
+        options: ProxySelectionOptions,
+    ) -> Result<Option<Url>, CrawlError> {
+        let _ = options;
+        self.resolve(ctx).await
+    }
 }
 
 /// Parsed connection details for a selected proxy.
@@ -144,6 +360,92 @@ impl ProxyInfo {
     }
 }
 
+/// Opaque identity tying feedback to one exact proxy selection.
+///
+/// Clones share a one-shot report guard. Reporting one clone makes every other clone a duplicate.
+#[derive(Clone)]
+pub struct ProxyFeedbackToken {
+    inner: Arc<ProxyFeedbackTokenInner>,
+}
+
+impl fmt::Debug for ProxyFeedbackToken {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ProxyFeedbackToken")
+            .field("selection_id", &self.inner.selection_id)
+            .field("tier", &self.inner.tier)
+            .finish_non_exhaustive()
+    }
+}
+
+struct ProxyFeedbackTokenInner {
+    configuration_id: u64,
+    selection_id: u64,
+    domain: Option<String>,
+    epoch: u64,
+    tier: Option<usize>,
+    kind: FeedbackTokenKind,
+    reported: AtomicBool,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum FeedbackTokenKind {
+    Stateless,
+    Normal,
+    Probe { from_tier: usize, to_tier: usize },
+    Exhausted,
+}
+
+/// A selected proxy route plus the token required for exact feedback.
+///
+/// A selected direct route has no [`ProxyInfo`] but returns `true` from [`Self::is_direct`]. An
+/// exhausted tier configuration also has no proxy information and is distinguished by
+/// [`Self::is_exhausted`].
+#[derive(Debug, Clone)]
+#[must_use = "proxy selections should be used and their outcomes should be reported"]
+pub struct ProxySelection {
+    proxy_info: Option<ProxyInfo>,
+    feedback_token: ProxyFeedbackToken,
+    exhausted: bool,
+}
+
+impl ProxySelection {
+    /// Borrows parsed connection metadata, or `None` for direct and exhausted selections.
+    pub fn proxy_info(&self) -> Option<&ProxyInfo> {
+        self.proxy_info.as_ref()
+    }
+
+    /// Borrows the selected proxy URL, or `None` for direct and exhausted selections.
+    pub fn proxy_url(&self) -> Option<&Url> {
+        self.proxy_info.as_ref().map(|info| &info.url)
+    }
+
+    /// Returns the configured tier that supplied this selection.
+    pub fn tier(&self) -> Option<u8> {
+        self.feedback_token.inner.tier.map(tier_as_u8)
+    }
+
+    /// Returns whether this selection uses a direct connection.
+    pub fn is_direct(&self) -> bool {
+        !self.exhausted && self.proxy_info.is_none()
+    }
+
+    /// Returns whether the tier configuration has no route available under its exhaustion policy.
+    pub fn is_exhausted(&self) -> bool {
+        self.exhausted
+    }
+
+    /// Borrows the opaque token used by [`ProxyConfiguration::report_outcome`].
+    pub fn feedback_token(&self) -> &ProxyFeedbackToken {
+        &self.feedback_token
+    }
+
+    /// Consumes the selection without discarding its feedback token.
+    pub fn into_parts(self) -> (Option<ProxyInfo>, ProxyFeedbackToken) {
+        (self.proxy_info, self.feedback_token)
+    }
+}
+
 enum ProxyInner {
     Static {
         urls: Vec<Url>,
@@ -156,15 +458,34 @@ enum ProxyInner {
 
 struct TieredState {
     tiers: Vec<Vec<Option<Url>>>,
-    probe_interval: u32,
-    domains: Mutex<HashMap<String, DomainTier>>,
+    options: TieredProxyOptions,
+    domains: Mutex<DomainTable>,
+    next_epoch: AtomicU64,
+}
+
+struct DomainTier {
+    active_tier: Option<usize>,
+    epoch: u64,
+    successful_reports: u32,
+    endpoint_cursor: u64,
+    pending_probe: Option<PendingProbe>,
+    exhausted: bool,
+    history: VecDeque<ProxyOutcome>,
+    last_used: u64,
+    legacy_token: Option<ProxyFeedbackToken>,
 }
 
 #[derive(Default)]
-struct DomainTier {
-    tier: usize,
-    requests: u32,
-    probing: Option<usize>,
+struct DomainTable {
+    entries: HashMap<String, DomainTier>,
+    clock: u64,
+}
+
+#[derive(Debug)]
+struct PendingProbe {
+    selection_id: u64,
+    target_tier: usize,
+    token: Weak<ProxyFeedbackTokenInner>,
 }
 
 /// Static, custom, or per-domain tiered proxy selection.
@@ -176,6 +497,8 @@ struct DomainTier {
 /// # Ok::<(), url::ParseError>(())
 /// ```
 pub struct ProxyConfiguration {
+    configuration_id: u64,
+    next_selection_id: AtomicU64,
     inner: ProxyInner,
 }
 
@@ -186,136 +509,589 @@ impl ProxyConfiguration {
     }
     /// Creates a static list using `rotation`.
     pub fn rotating(urls: impl IntoIterator<Item = Url>, rotation: RotationStrategy) -> Self {
-        Self {
-            inner: ProxyInner::Static {
-                urls: urls.into_iter().collect(),
-                rotation,
-                cursor: AtomicUsize::new(0),
-            },
-        }
+        Self::with_inner(ProxyInner::Static {
+            urls: urls.into_iter().collect(),
+            rotation,
+            cursor: AtomicUsize::new(0),
+        })
     }
     /// Creates a configuration backed by a custom resolver.
     pub fn custom<R: ProxyResolver>(resolver: R) -> Self {
-        Self {
-            inner: ProxyInner::Custom(Arc::new(resolver)),
-        }
+        Self::with_inner(ProxyInner::Custom(Arc::new(resolver)))
     }
-    /// Creates tiered rotation with a probe every 20 requests.
+    /// Creates tiered rotation using bounded default state and recovery settings.
     pub fn tiered(tiers: Vec<Vec<Option<Url>>>) -> Self {
-        Self::tiered_with_probe_interval(tiers, 20)
+        Self::tiered_with_options(tiers, TieredProxyOptions::default())
     }
-    /// Creates tiered rotation with the requested probe interval.
+    /// Creates tiered rotation with a lower-tier probe after `probe_interval` successful reports.
     pub fn tiered_with_probe_interval(tiers: Vec<Vec<Option<Url>>>, probe_interval: u32) -> Self {
-        Self {
-            inner: ProxyInner::Tiered(TieredState {
-                tiers,
-                probe_interval: probe_interval.max(1),
-                domains: Mutex::new(HashMap::new()),
-            }),
-        }
-    }
-
-    fn tiered_url(state: &TieredState, ctx: ProxyResolveContext<'_>) -> (Option<Url>, Option<u8>) {
-        if state.tiers.is_empty() {
-            return (None, None);
-        }
-        let key = ctx
-            .request
-            .and_then(|request| request.url.host_str())
-            .unwrap_or_default()
-            .to_owned();
-        let mut domains = state.domains.lock().unwrap_or_else(|e| e.into_inner());
-        let domain = domains.entry(key).or_default();
-        domain.tier = domain.tier.min(state.tiers.len() - 1);
-        domain.requests = domain.requests.saturating_add(1);
-        let serving = if domain.tier > 0 && domain.requests % state.probe_interval == 0 {
-            let probe = domain.tier - 1;
-            domain.probing = Some(probe);
-            probe
-        } else {
-            domain.tier
-        };
-        let tier = &state.tiers[serving];
-        if tier.is_empty() {
-            return (None, Some(serving as u8));
-        }
-        (
-            tier[domain.requests as usize % tier.len()].clone(),
-            Some(serving as u8),
+        Self::tiered_with_options(
+            tiers,
+            TieredProxyOptions::default().probe_after_successes(probe_interval),
         )
     }
 
-    async fn resolve(
+    /// Creates tiered rotation with explicit bounded-state and exhaustion settings.
+    ///
+    /// Empty tiers are skipped during escalation and recovery. A tier containing `None` is usable
+    /// and selects a direct connection. Configurations with more than 256 tiers are rejected
+    /// because [`ProxyInfo::tier`] is represented by `u8`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `tiers` contains more than 256 entries.
+    pub fn tiered_with_options(tiers: Vec<Vec<Option<Url>>>, options: TieredProxyOptions) -> Self {
+        assert!(
+            tiers.len() <= usize::from(u8::MAX) + 1,
+            "tiered proxy configurations support at most 256 tiers"
+        );
+        Self::with_inner(ProxyInner::Tiered(TieredState {
+            tiers,
+            options: options.normalized(),
+            domains: Mutex::new(DomainTable::default()),
+            next_epoch: AtomicU64::new(1),
+        }))
+    }
+
+    fn with_inner(inner: ProxyInner) -> Self {
+        Self {
+            configuration_id: NEXT_PROXY_CONFIGURATION_ID.fetch_add(1, Ordering::Relaxed),
+            next_selection_id: AtomicU64::new(1),
+            inner,
+        }
+    }
+
+    /// Selects a route and returns an opaque token for exact outcome feedback.
+    pub async fn select(&self, ctx: ProxyResolveContext<'_>) -> Result<ProxySelection, CrawlError> {
+        self.select_with_options(ctx, ProxySelectionOptions::default())
+            .await
+    }
+
+    /// Selects a route with an explicit deterministic proxy-rotation generation.
+    pub async fn select_with_options(
         &self,
         ctx: ProxyResolveContext<'_>,
-    ) -> Result<(Option<Url>, Option<u8>), CrawlError> {
+        options: ProxySelectionOptions,
+    ) -> Result<ProxySelection, CrawlError> {
+        self.select_internal(ctx, options, false).await
+    }
+
+    async fn select_internal(
+        &self,
+        ctx: ProxyResolveContext<'_>,
+        options: ProxySelectionOptions,
+        legacy: bool,
+    ) -> Result<ProxySelection, CrawlError> {
         match &self.inner {
             ProxyInner::Static {
                 urls,
                 rotation,
                 cursor,
             } => {
-                if urls.is_empty() {
-                    return Ok((None, None));
-                }
-                let index = match rotation {
-                    RotationStrategy::RoundRobin => cursor.fetch_add(1, Ordering::Relaxed),
-                    RotationStrategy::Random => crate::util::rand_u64() as usize,
-                } % urls.len();
-                Ok((Some(urls[index].clone()), None))
+                let url = if urls.is_empty() {
+                    None
+                } else {
+                    let base = if let Some(session_id) = ctx.session_id {
+                        sticky_endpoint_index(session_id.as_str(), 0, urls.len())
+                    } else if let Some(request) = ctx.request {
+                        sticky_endpoint_index(request.id.as_str(), 0, urls.len())
+                    } else {
+                        match rotation {
+                            RotationStrategy::RoundRobin => {
+                                cursor.fetch_add(1, Ordering::Relaxed) % urls.len()
+                            }
+                            RotationStrategy::Random => {
+                                crate::util::rand_u64() as usize % urls.len()
+                            }
+                        }
+                    };
+                    let index = rotate_index(base, options.proxy_rotation, urls.len());
+                    Some(urls[index].clone())
+                };
+                Ok(self.stateless_selection(url, ctx.session_id.cloned()))
             }
-            ProxyInner::Custom(resolver) => resolver.resolve(ctx).await.map(|url| (url, None)),
-            ProxyInner::Tiered(state) => Ok(Self::tiered_url(state, ctx)),
+            ProxyInner::Custom(resolver) => {
+                let url = resolver.resolve_with_options(ctx, options).await?;
+                Ok(self.stateless_selection(url, ctx.session_id.cloned()))
+            }
+            ProxyInner::Tiered(state) => Ok(self.select_tiered(state, ctx, options, legacy)),
+        }
+    }
+
+    fn stateless_selection(
+        &self,
+        url: Option<Url>,
+        session_id: Option<SessionId>,
+    ) -> ProxySelection {
+        let selection_id = self.next_selection_id.fetch_add(1, Ordering::Relaxed);
+        let token = self.make_token(selection_id, None, 0, None, FeedbackTokenKind::Stateless);
+        ProxySelection {
+            proxy_info: url.map(|url| {
+                let mut info = ProxyInfo::from_url(url);
+                info.session_id = session_id;
+                info
+            }),
+            feedback_token: token,
+            exhausted: false,
+        }
+    }
+
+    fn select_tiered(
+        &self,
+        state: &TieredState,
+        ctx: ProxyResolveContext<'_>,
+        options: ProxySelectionOptions,
+        legacy: bool,
+    ) -> ProxySelection {
+        let key = domain_key(ctx);
+        let first_tier = first_usable_tier(&state.tiers);
+        let selection_id = self.next_selection_id.fetch_add(1, Ordering::Relaxed);
+        let mut domains = state
+            .domains
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+
+        if !domains.entries.contains_key(&key) {
+            if domains.entries.len() >= state.options.max_domains {
+                let evicted = domains
+                    .entries
+                    .iter()
+                    .min_by(|(left_key, left), (right_key, right)| {
+                        left.last_used
+                            .cmp(&right.last_used)
+                            .then_with(|| left_key.cmp(right_key))
+                    })
+                    .map(|(domain, _)| domain.clone());
+                if let Some(evicted) = evicted {
+                    domains.entries.remove(&evicted);
+                }
+            }
+            domains.clock = domains.clock.saturating_add(1);
+            let last_used = domains.clock;
+            domains.entries.insert(
+                key.clone(),
+                DomainTier {
+                    active_tier: first_tier,
+                    epoch: state.next_epoch.fetch_add(1, Ordering::Relaxed),
+                    successful_reports: 0,
+                    endpoint_cursor: 0,
+                    pending_probe: None,
+                    exhausted: first_tier.is_none(),
+                    history: VecDeque::with_capacity(state.options.history_capacity),
+                    last_used,
+                    legacy_token: None,
+                },
+            );
+        }
+
+        domains.clock = domains.clock.saturating_add(1);
+        let last_used = domains.clock;
+        let domain = domains.entries.get_mut(&key).expect("domain inserted");
+        domain.last_used = last_used;
+
+        if domain.exhausted || domain.active_tier.is_none() {
+            let token = self.make_token(
+                selection_id,
+                Some(key),
+                domain.epoch,
+                domain.active_tier,
+                FeedbackTokenKind::Exhausted,
+            );
+            if legacy {
+                domain.legacy_token = Some(token.clone());
+            }
+            return ProxySelection {
+                proxy_info: None,
+                feedback_token: token,
+                exhausted: true,
+            };
+        }
+
+        let active_tier = domain.active_tier.expect("checked above");
+        if domain
+            .pending_probe
+            .as_ref()
+            .is_some_and(|probe| probe.token.upgrade().is_none())
+        {
+            domain.pending_probe = None;
+        }
+        let recovery_tier = previous_usable_tier(&state.tiers, active_tier);
+        let should_probe = domain.pending_probe.is_none()
+            && recovery_tier.is_some()
+            && domain.successful_reports >= state.options.probe_after_successes;
+        let (serving_tier, token_kind, pending_probe_target) = if should_probe {
+            let target_tier = recovery_tier.expect("checked above");
+            (
+                target_tier,
+                FeedbackTokenKind::Probe {
+                    from_tier: active_tier,
+                    to_tier: target_tier,
+                },
+                Some(target_tier),
+            )
+        } else {
+            (active_tier, FeedbackTokenKind::Normal, None)
+        };
+
+        let tier = &state.tiers[serving_tier];
+        debug_assert!(!tier.is_empty());
+        let base = if let Some(session_id) = ctx.session_id {
+            sticky_endpoint_index(session_id.as_str(), serving_tier, tier.len())
+        } else if let Some(request) = ctx.request {
+            sticky_endpoint_index(request.id.as_str(), serving_tier, tier.len())
+        } else {
+            domain.endpoint_cursor as usize % tier.len()
+        };
+        domain.endpoint_cursor = domain.endpoint_cursor.saturating_add(1);
+        let endpoint_index = rotate_index(base, options.proxy_rotation, tier.len());
+        let url = tier[endpoint_index].clone();
+        let token = self.make_token(
+            selection_id,
+            Some(key),
+            domain.epoch,
+            Some(serving_tier),
+            token_kind,
+        );
+        if let Some(target_tier) = pending_probe_target {
+            domain.pending_probe = Some(PendingProbe {
+                selection_id,
+                target_tier,
+                token: Arc::downgrade(&token.inner),
+            });
+        }
+        if legacy {
+            domain.legacy_token = Some(token.clone());
+        }
+        ProxySelection {
+            proxy_info: url.map(|url| {
+                let mut info = ProxyInfo::from_url(url);
+                info.tier = Some(tier_as_u8(serving_tier));
+                info.session_id = ctx.session_id.cloned();
+                info
+            }),
+            feedback_token: token,
+            exhausted: false,
+        }
+    }
+
+    fn make_token(
+        &self,
+        selection_id: u64,
+        domain: Option<String>,
+        epoch: u64,
+        tier: Option<usize>,
+        kind: FeedbackTokenKind,
+    ) -> ProxyFeedbackToken {
+        ProxyFeedbackToken {
+            inner: Arc::new(ProxyFeedbackTokenInner {
+                configuration_id: self.configuration_id,
+                selection_id,
+                domain,
+                epoch,
+                tier,
+                kind,
+                reported: AtomicBool::new(false),
+            }),
         }
     }
 
     /// Selects the next proxy URL, or `None` for a direct request.
     pub async fn new_url(&self, ctx: ProxyResolveContext<'_>) -> Result<Option<Url>, CrawlError> {
-        self.resolve(ctx).await.map(|(url, _)| url)
+        let selection = self
+            .select_internal(ctx, ProxySelectionOptions::default(), true)
+            .await?;
+        if selection.is_exhausted() {
+            return Err(CrawlError::non_retryable(anyhow::anyhow!(
+                "proxy tiers are exhausted"
+            )));
+        }
+        Ok(selection.proxy_url().cloned())
     }
     /// Selects and parses the next proxy, retaining tier and session metadata.
     pub async fn new_proxy_info(
         &self,
         ctx: ProxyResolveContext<'_>,
     ) -> Result<Option<ProxyInfo>, CrawlError> {
-        let session_id = ctx.session_id.cloned();
-        let (url, tier) = self.resolve(ctx).await?;
-        Ok(url.map(|url| {
-            let mut info = ProxyInfo::from_url(url);
-            info.tier = tier;
-            info.session_id = session_id;
-            info
-        }))
+        let selection = self
+            .select_internal(ctx, ProxySelectionOptions::default(), true)
+            .await?;
+        if selection.is_exhausted() {
+            return Err(CrawlError::non_retryable(anyhow::anyhow!(
+                "proxy tiers are exhausted"
+            )));
+        }
+        Ok(selection.into_parts().0)
     }
-    /// Reports that `target` was blocked, escalating its domain unless a recovery probe failed.
+
+    /// Reports an outcome for the exact selection represented by `token`.
+    ///
+    /// This compatibility method applies state-machine transitions. Use
+    /// [`Self::report_outcome_with_disposition`] when policy should control whether the factual
+    /// outcome changes proxy tiers.
+    pub fn report_outcome(
+        &self,
+        token: &ProxyFeedbackToken,
+        outcome: ProxyOutcome,
+    ) -> ProxyFeedbackResult {
+        self.report_outcome_with_disposition(
+            token,
+            outcome,
+            ProxyFeedbackDisposition::ApplyTransition,
+        )
+    }
+
+    /// Reports an outcome for an exact selection with an explicit state-machine disposition.
+    pub fn report_outcome_with_disposition(
+        &self,
+        token: &ProxyFeedbackToken,
+        outcome: ProxyOutcome,
+        disposition: ProxyFeedbackDisposition,
+    ) -> ProxyFeedbackResult {
+        if token.inner.configuration_id != self.configuration_id {
+            return ProxyFeedbackResult::Foreign;
+        }
+        if token.inner.reported.swap(true, Ordering::AcqRel) {
+            return ProxyFeedbackResult::Duplicate;
+        }
+
+        let ProxyInner::Tiered(state) = &self.inner else {
+            return ProxyFeedbackResult::Recorded;
+        };
+        let Some(key) = token.inner.domain.as_ref() else {
+            return ProxyFeedbackResult::Stale;
+        };
+        let mut domains = state
+            .domains
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let Some(domain) = domains.entries.get_mut(key) else {
+            return ProxyFeedbackResult::Stale;
+        };
+        if domain.epoch != token.inner.epoch {
+            return ProxyFeedbackResult::Stale;
+        }
+
+        let result = match token.inner.kind {
+            FeedbackTokenKind::Stateless => ProxyFeedbackResult::Stale,
+            FeedbackTokenKind::Exhausted => {
+                if !domain.exhausted {
+                    ProxyFeedbackResult::Stale
+                } else {
+                    ProxyFeedbackResult::Unavailable {
+                        tier: domain.active_tier.map(tier_as_u8),
+                    }
+                }
+            }
+            FeedbackTokenKind::Normal => {
+                let Some(active_tier) = domain.active_tier else {
+                    return ProxyFeedbackResult::Stale;
+                };
+                if domain.exhausted || token.inner.tier != Some(active_tier) {
+                    return ProxyFeedbackResult::Stale;
+                }
+                retain_outcome(domain, outcome, state.options.history_capacity);
+                match outcome {
+                    ProxyOutcome::Success => {
+                        domain.successful_reports = domain.successful_reports.saturating_add(1);
+                        ProxyFeedbackResult::Recorded
+                    }
+                    ProxyOutcome::Blocked | ProxyOutcome::TransportFailure => {
+                        domain.successful_reports = 0;
+                        if matches!(disposition, ProxyFeedbackDisposition::RecordOnly) {
+                            ProxyFeedbackResult::Recorded
+                        } else {
+                            domain.pending_probe = None;
+                            domain.epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
+                            if let Some(next_tier) = next_usable_tier(&state.tiers, active_tier) {
+                                domain.active_tier = Some(next_tier);
+                                ProxyFeedbackResult::Escalated {
+                                    from_tier: tier_as_u8(active_tier),
+                                    to_tier: tier_as_u8(next_tier),
+                                }
+                            } else {
+                                let unavailable = matches!(
+                                    state.options.exhaustion_policy,
+                                    ProxyExhaustionPolicy::MarkExhausted
+                                );
+                                domain.exhausted = unavailable;
+                                if unavailable {
+                                    ProxyFeedbackResult::Unavailable {
+                                        tier: Some(tier_as_u8(active_tier)),
+                                    }
+                                } else {
+                                    ProxyFeedbackResult::Exhausted {
+                                        tier: Some(tier_as_u8(active_tier)),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ProxyOutcome::Abandoned => ProxyFeedbackResult::Recorded,
+                }
+            }
+            FeedbackTokenKind::Probe { from_tier, to_tier } => {
+                let exact_probe = domain.pending_probe.as_ref().is_some_and(|probe| {
+                    probe.selection_id == token.inner.selection_id && probe.target_tier == to_tier
+                });
+                if domain.exhausted
+                    || domain.active_tier != Some(from_tier)
+                    || token.inner.tier != Some(to_tier)
+                    || !exact_probe
+                {
+                    return ProxyFeedbackResult::Stale;
+                }
+                domain.pending_probe = None;
+                match outcome {
+                    ProxyOutcome::Success => {
+                        retain_outcome(domain, outcome, state.options.history_capacity);
+                        domain.successful_reports = 0;
+                        if matches!(disposition, ProxyFeedbackDisposition::RecordOnly) {
+                            ProxyFeedbackResult::Recorded
+                        } else {
+                            domain.epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
+                            domain.active_tier = Some(to_tier);
+                            ProxyFeedbackResult::Recovered {
+                                from_tier: tier_as_u8(from_tier),
+                                to_tier: tier_as_u8(to_tier),
+                            }
+                        }
+                    }
+                    ProxyOutcome::Blocked | ProxyOutcome::TransportFailure => {
+                        retain_outcome(domain, outcome, state.options.history_capacity);
+                        domain.successful_reports = 0;
+                        if matches!(disposition, ProxyFeedbackDisposition::ApplyTransition) {
+                            domain.epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
+                        }
+                        ProxyFeedbackResult::Recorded
+                    }
+                    ProxyOutcome::Abandoned => ProxyFeedbackResult::Recorded,
+                }
+            }
+        };
+
+        if !matches!(
+            result,
+            ProxyFeedbackResult::Stale
+                | ProxyFeedbackResult::Duplicate
+                | ProxyFeedbackResult::Foreign
+        ) {
+            domains.clock = domains.clock.saturating_add(1);
+            let last_used = domains.clock;
+            if let Some(domain) = domains.entries.get_mut(key) {
+                domain.last_used = last_used;
+                if domain
+                    .legacy_token
+                    .as_ref()
+                    .is_some_and(|legacy| legacy.inner.selection_id == token.inner.selection_id)
+                {
+                    domain.legacy_token = None;
+                }
+            }
+        }
+        result
+    }
+
+    /// Reports an outcome using the token stored in `selection`.
+    ///
+    /// This compatibility method applies state-machine transitions. Use
+    /// [`Self::report_selection_with_disposition`] to retain factual feedback without necessarily
+    /// changing tiers.
+    pub fn report_selection(
+        &self,
+        selection: &ProxySelection,
+        outcome: ProxyOutcome,
+    ) -> ProxyFeedbackResult {
+        self.report_outcome(selection.feedback_token(), outcome)
+    }
+
+    /// Reports an outcome for `selection` with an explicit state-machine disposition.
+    pub fn report_selection_with_disposition(
+        &self,
+        selection: &ProxySelection,
+        outcome: ProxyOutcome,
+        disposition: ProxyFeedbackDisposition,
+    ) -> ProxyFeedbackResult {
+        self.report_outcome_with_disposition(selection.feedback_token(), outcome, disposition)
+    }
+
+    /// Reports that `target` was blocked using the latest legacy URL selection for its domain.
     pub fn report_blocked(&self, target: &Url) {
-        let ProxyInner::Tiered(state) = &self.inner else {
-            return;
-        };
-        if state.tiers.is_empty() {
-            return;
-        }
-        let key = target.host_str().unwrap_or_default().to_owned();
-        let mut domains = state.domains.lock().unwrap_or_else(|e| e.into_inner());
-        let domain = domains.entry(key).or_default();
-        if domain.probing.take().is_none() {
-            domain.tier = (domain.tier + 1).min(state.tiers.len() - 1);
-            domain.requests = 0;
-        }
+        self.report_legacy(target, ProxyOutcome::Blocked);
     }
-    /// Reports success for `target`, accepting a pending lower-tier recovery probe.
+
+    /// Reports success using the latest legacy URL selection for `target`'s domain.
     pub fn report_success(&self, target: &Url) {
+        self.report_legacy(target, ProxyOutcome::Success);
+    }
+
+    fn report_legacy(&self, target: &Url, outcome: ProxyOutcome) {
         let ProxyInner::Tiered(state) = &self.inner else {
             return;
         };
         let key = target.host_str().unwrap_or_default().to_owned();
-        let mut domains = state.domains.lock().unwrap_or_else(|e| e.into_inner());
-        let domain = domains.entry(key).or_default();
-        if let Some(probe) = domain.probing.take() {
-            domain.tier = probe;
-            domain.requests = 0;
+        let token = {
+            let mut domains = state
+                .domains
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            domains
+                .entries
+                .get_mut(&key)
+                .and_then(|domain| domain.legacy_token.take())
+        };
+        if let Some(token) = token {
+            let _ = self.report_outcome(&token, outcome);
         }
     }
+}
+
+fn domain_key(ctx: ProxyResolveContext<'_>) -> String {
+    ctx.request
+        .and_then(|request| request.url.host_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+fn first_usable_tier(tiers: &[Vec<Option<Url>>]) -> Option<usize> {
+    tiers.iter().position(|tier| !tier.is_empty())
+}
+
+fn next_usable_tier(tiers: &[Vec<Option<Url>>], tier: usize) -> Option<usize> {
+    tiers
+        .iter()
+        .enumerate()
+        .skip(tier.saturating_add(1))
+        .find_map(|(index, tier)| (!tier.is_empty()).then_some(index))
+}
+
+fn previous_usable_tier(tiers: &[Vec<Option<Url>>], tier: usize) -> Option<usize> {
+    tiers[..tier]
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, tier)| (!tier.is_empty()).then_some(index))
+}
+
+fn retain_outcome(domain: &mut DomainTier, outcome: ProxyOutcome, capacity: usize) {
+    if capacity == 0 {
+        return;
+    }
+    if domain.history.len() >= capacity {
+        domain.history.pop_front();
+    }
+    domain.history.push_back(outcome);
+}
+
+fn sticky_endpoint_index(key: &str, tier: usize, len: usize) -> usize {
+    stable_fnv1a_index(key.bytes().chain((tier as u64).to_le_bytes()), len)
+}
+
+fn rotate_index(base: usize, generation: u32, len: usize) -> usize {
+    (base + generation as usize % len) % len
+}
+
+fn tier_as_u8(tier: usize) -> u8 {
+    u8::try_from(tier).expect("tier count validated at construction")
 }
 
 impl fmt::Debug for ProxyConfiguration {
@@ -329,6 +1105,133 @@ impl fmt::Debug for ProxyConfiguration {
             .debug_struct("ProxyConfiguration")
             .field("variant", &variant)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tier_state_tests {
+    use super::*;
+
+    #[test]
+    fn sticky_endpoint_hash_is_a_stable_cross_platform_contract() {
+        assert_eq!(sticky_endpoint_index("session-a", 3, 17), 9);
+    }
+
+    #[tokio::test]
+    async fn retained_history_never_exceeds_its_configured_capacity() {
+        let config = ProxyConfiguration::tiered_with_options(
+            vec![vec![Some(Url::parse("http://proxy.example").unwrap())]],
+            TieredProxyOptions::new().history_capacity(2),
+        );
+        let request = Request::get("https://history.example/path")
+            .build()
+            .unwrap();
+        let context = ProxyResolveContext::new().request(&request);
+
+        for outcome in [
+            ProxyOutcome::Success,
+            ProxyOutcome::Success,
+            ProxyOutcome::Success,
+        ] {
+            let selection = config.select(context).await.unwrap();
+            assert_eq!(
+                config.report_selection(&selection, outcome),
+                ProxyFeedbackResult::Recorded
+            );
+        }
+
+        let ProxyInner::Tiered(state) = &config.inner else {
+            unreachable!();
+        };
+        let domains = state.domains.lock().unwrap();
+        let domain = domains.entries.get("history.example").unwrap();
+        assert_eq!(domain.history.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn record_only_retains_failure_and_resets_success_without_transitioning() {
+        let low = Url::parse("http://low.example").unwrap();
+        let high = Url::parse("http://high.example").unwrap();
+        let config = ProxyConfiguration::tiered_with_options(
+            vec![vec![Some(low)], vec![Some(high.clone())]],
+            TieredProxyOptions::new()
+                .probe_after_successes(2)
+                .history_capacity(4),
+        );
+        let request = Request::get("https://record-only.example/path")
+            .build()
+            .unwrap();
+        let context = ProxyResolveContext::new().request(&request);
+
+        let initial = config.select(context).await.unwrap();
+        assert!(matches!(
+            config.report_selection(&initial, ProxyOutcome::Blocked),
+            ProxyFeedbackResult::Escalated { .. }
+        ));
+        let success = config.select(context).await.unwrap();
+        assert_eq!(
+            config.report_selection(&success, ProxyOutcome::Success),
+            ProxyFeedbackResult::Recorded
+        );
+        let observed_block = config.select(context).await.unwrap();
+        assert_eq!(
+            config.report_selection_with_disposition(
+                &observed_block,
+                ProxyOutcome::Blocked,
+                ProxyFeedbackDisposition::RecordOnly,
+            ),
+            ProxyFeedbackResult::Recorded
+        );
+
+        let next = config.select(context).await.unwrap();
+        assert_eq!(next.proxy_url(), Some(&high));
+        let ProxyInner::Tiered(state) = &config.inner else {
+            unreachable!();
+        };
+        let domains = state.domains.lock().unwrap();
+        let domain = domains.entries.get("record-only.example").unwrap();
+        assert_eq!(domain.active_tier, Some(1));
+        assert_eq!(domain.successful_reports, 0);
+        assert_eq!(domain.history.back(), Some(&ProxyOutcome::Blocked));
+    }
+
+    #[tokio::test]
+    async fn record_only_exact_probe_feedback_releases_the_probe_without_recovery() {
+        let low = Url::parse("http://low.example").unwrap();
+        let high = Url::parse("http://high.example").unwrap();
+        let config = ProxyConfiguration::tiered_with_options(
+            vec![vec![Some(low.clone())], vec![Some(high.clone())]],
+            TieredProxyOptions::new().probe_after_successes(1),
+        );
+        let request = Request::get("https://record-probe.example/path")
+            .build()
+            .unwrap();
+        let context = ProxyResolveContext::new().request(&request);
+
+        let initial = config.select(context).await.unwrap();
+        let _ = config.report_selection(&initial, ProxyOutcome::Blocked);
+        let high_selection = config.select(context).await.unwrap();
+        let _ = config.report_selection(&high_selection, ProxyOutcome::Success);
+        let probe = config.select(context).await.unwrap();
+        assert_eq!(probe.proxy_url(), Some(&low));
+        assert_eq!(
+            config.report_selection_with_disposition(
+                &probe,
+                ProxyOutcome::Success,
+                ProxyFeedbackDisposition::RecordOnly,
+            ),
+            ProxyFeedbackResult::Recorded
+        );
+
+        let next = config.select(context).await.unwrap();
+        assert_eq!(next.proxy_url(), Some(&high));
+        let ProxyInner::Tiered(state) = &config.inner else {
+            unreachable!();
+        };
+        let domains = state.domains.lock().unwrap();
+        let domain = domains.entries.get("record-probe.example").unwrap();
+        assert!(domain.pending_probe.is_none());
+        assert_eq!(domain.active_tier, Some(1));
     }
 }
 

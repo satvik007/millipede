@@ -55,6 +55,16 @@ pub enum PageWork {
     /// against millipede's already-parsed DOM and against a fresh
     /// `scraper::Html` re-parse in spider's drain (documented asymmetry).
     Extract(fn(&scraper::Html, &mut Digest)),
+    /// Conformance gate (`conformance` scenario): accounting plus a
+    /// commutative digest over each handled request's server-relative unique
+    /// key, derived `RequestId`, stored-ID validity, and per-page
+    /// strategy-skip count (see
+    /// [`crate::scenarios::conformance::frontier_record`]). The orchestrator
+    /// precomputes the same digest by simulating the DOM-path crawl, so a
+    /// trial fails loudly on ANY discovered-URL-set, request-ID, or
+    /// off-host-filtering divergence — the cross-mode (`EagerDom` vs
+    /// `Adaptive`) parity gate.
+    FrontierConformance,
 }
 
 /// What the orchestrator sends a child over stdin (one JSON line between

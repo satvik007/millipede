@@ -14,6 +14,6 @@ For local development in this repository, point `cargo-generate` directly at a t
 cargo generate --path templates/basic-http --name mycrawler
 ```
 
-Each generated `Cargo.toml` includes a commented-out `[patch.crates-io]` example. Uncomment it and set its path to the `millipede/` umbrella crate in a local Millipede checkout when testing before publication. This patch is a local-development mechanism only and **must be removed once Millipede 0.1.0 is published on crates.io**.
+Each generated `Cargo.toml` includes a commented-out `[patch.crates-io]` example. Uncomment it and set its path to the `millipede/` umbrella crate in a local Millipede checkout when testing before publication. This patch is a local-development mechanism only and **must be removed once Millipede 0.2.0 is published on crates.io**.
 
 Run `scripts/validate-templates.sh` from any directory to smoke-check all three templates.

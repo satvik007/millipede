@@ -38,14 +38,14 @@ impl millipede::HttpClient for OfflineClient {
             )));
         }
 
-        let body = if request.url.path() == "/challenge"
+        let (status, body) = if request.url.path() == "/challenge"
             && self.attempts.fetch_add(1, Ordering::SeqCst) == 0
         {
-            DETECTED_CHALLENGE_BODY
+            (403, DETECTED_CHALLENGE_BODY)
         } else if request.url.path() == "/challenge" {
-            CHALLENGE_BODY
+            (200, CHALLENGE_BODY)
         } else {
-            "<html><body>Ready to crawl.</body></html>"
+            (200, "<html><body>Ready to crawl.</body></html>")
         };
         let mut headers = millipede::HeaderMap::new();
         headers.insert(
@@ -56,7 +56,7 @@ impl millipede::HttpClient for OfflineClient {
         );
         Ok(millipede::HttpResponse::new(
             request.url,
-            200_u16.try_into().expect("static status code should parse"),
+            status.try_into().expect("static status code should parse"),
             headers,
             body.into(),
         ))
@@ -125,7 +125,8 @@ async fn main() -> anyhow::Result<()> {
     );
     anyhow::ensure!(
         snapshot.bytes.as_ref() == CHALLENGE_BODY.as_bytes(),
-        "snapshot did not match the recovered challenge-route response body"
+        "snapshot did not match the recovered challenge-route response body: {:?}",
+        String::from_utf8_lossy(&snapshot.bytes)
     );
     anyhow::ensure!(
         stats.requests_finished == 1 && stats.requests_failed == 1 && stats.requests_retries == 1,
@@ -143,8 +144,8 @@ async fn main() -> anyhow::Result<()> {
         stats
             .retry_errors
             .keys()
-            .any(|error| error.contains("anti-bot detected: Cloudflare")),
-        "retry error groups did not include the anti-bot retry: {:#?}",
+            .any(|error| error.contains("blocked: Challenge (Cloudflare)")),
+        "retry error groups did not include the typed block retry: {:#?}",
         stats.retry_errors
     );
     println!(

@@ -2,6 +2,7 @@
 
 use super::{Crawler, CrawlerKind, CrawlerShared, engine::EngineOptions};
 use crate::{
+    antibot::{BlockPolicy, DefaultBlockPolicy},
     autoscale::{AutoscaleMode, AutoscaledPool, AutoscaledPoolOptions},
     config::{ConfigError, Configuration},
     handler::{FailedRequestHandler, RequestHandler},
@@ -58,6 +59,7 @@ pub struct CrawlerBuilder<K: CrawlerKind> {
     results_capacity: usize,
     retry_strategy: Option<Arc<dyn crate::retry_strategy::RetryStrategy>>,
     crawl_policy: Option<Arc<CrawlPolicy>>,
+    block_policy: Arc<dyn BlockPolicy>,
 }
 
 impl<K: CrawlerKind> CrawlerBuilder<K> {
@@ -82,6 +84,7 @@ impl<K: CrawlerKind> CrawlerBuilder<K> {
             results_capacity: 1024,
             retry_strategy: None,
             crawl_policy: None,
+            block_policy: Arc::new(DefaultBlockPolicy),
         }
     }
 
@@ -196,6 +199,12 @@ impl<K: CrawlerKind> CrawlerBuilder<K> {
         self
     }
 
+    /// Installs the typed policy used after anti-bot or WAF classification.
+    pub fn block_policy<P: BlockPolicy>(mut self, policy: P) -> Self {
+        self.block_policy = Arc::new(policy);
+        self
+    }
+
     /// Sets the long-lived link admission and crawl-limit policy.
     pub fn crawl_policy(mut self, policy: CrawlPolicy) -> Self {
         self.crawl_policy = Some(Arc::new(policy));
@@ -258,6 +267,7 @@ impl<K: CrawlerKind> CrawlerBuilder<K> {
             task_timeout,
             maybe_run_interval,
             retry_strategy: self.retry_strategy,
+            block_policy: self.block_policy,
             max_requests_per_crawl: self
                 .crawl_policy
                 .as_ref()

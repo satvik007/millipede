@@ -41,6 +41,11 @@ pub struct Sample {
     pub cpu_sys_ms: u64,
     pub valid: bool,
     pub validation_errors: Vec<String>,
+    /// Phase-level timing decomposition (millipede driver), present only when
+    /// [`crate::engines::PHASE_TIMING_ENV`] opted in — absent otherwise so
+    /// headline sample lines are byte-identical to uninstrumented runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phases: Option<serde_json::Value>,
 }
 
 /// Child side: print `ready`, receive the [`TrialWire`] spec line, then block

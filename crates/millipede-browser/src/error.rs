@@ -18,6 +18,9 @@ pub enum BrowserError {
     /// Creating a page failed.
     #[error("page creation failed: {0}")]
     PageCreate(#[source] anyhow::Error),
+    /// Selecting a proxy route failed with its original crawl classification.
+    #[error("proxy selection failed: {0}")]
+    ProxySelection(#[source] Box<CrawlError>),
     /// Navigation failed before its timeout.
     #[error("navigation to {url} failed: {source}")]
     Navigation {
@@ -65,6 +68,7 @@ impl BrowserError {
     #[allow(unreachable_patterns)]
     pub fn classify(self) -> CrawlError {
         match self {
+            Self::ProxySelection(error) => *error,
             Self::Navigation { .. }
             | Self::NavigationTimeout { .. }
             | Self::WaitTimeout { .. }

@@ -1,8 +1,6 @@
-use std::{
-    collections::hash_map::DefaultHasher,
-    hash::{Hash, Hasher},
-    sync::OnceLock,
-};
+use std::sync::OnceLock;
+
+use millipede_core::{session::SessionIdentity, stable::stable_fnv1a_index};
 
 const HEADER_PROFILES_JSON: &str = include_str!("../data/header_profiles.json");
 
@@ -51,10 +49,16 @@ impl HeaderGenerator {
 
     /// Returns the profile selected deterministically by `seed`.
     pub fn generate(&self, seed: &str) -> HeaderProfile {
-        let mut hasher = DefaultHasher::new();
-        seed.as_bytes().hash(&mut hasher);
-        let index = hasher.finish() as usize % self.profiles.len();
+        let index = stable_fnv1a_index(seed.bytes(), self.profiles.len());
         self.profiles[index].clone()
+    }
+
+    /// Returns the header profile selected for a coherent session identity.
+    ///
+    /// This is additive to [`Self::generate`] and deliberately uses the identity's canonical
+    /// fingerprint seed, preserving the profile chosen by existing session-ID-based callers.
+    pub fn generate_for_identity(&self, identity: &SessionIdentity) -> HeaderProfile {
+        self.generate(identity.fingerprint_seed())
     }
 }
 
@@ -68,7 +72,14 @@ impl Default for HeaderGenerator {
 mod tests {
     use std::collections::HashSet;
 
-    use super::HeaderGenerator;
+    use millipede_core::session::{SessionId, SessionIdentity};
+
+    use super::{HeaderGenerator, stable_fnv1a_index};
+
+    #[test]
+    fn profile_hash_is_a_stable_cross_platform_contract() {
+        assert_eq!(stable_fnv1a_index("session-A".bytes(), 17), 16);
+    }
 
     #[test]
     fn same_seed_is_deterministic_across_fresh_instances() {
@@ -123,6 +134,17 @@ mod tests {
                 .headers
                 .iter()
                 .all(|(name, value)| !name.is_empty() && !value.is_empty())
+        );
+    }
+
+    #[test]
+    fn identity_api_preserves_the_legacy_seed_mapping() {
+        let identity = SessionIdentity::from_id(SessionId::from("session-identity".to_owned()));
+        let generator = HeaderGenerator::new();
+
+        assert_eq!(
+            generator.generate_for_identity(&identity),
+            generator.generate(identity.fingerprint_seed())
         );
     }
 }
