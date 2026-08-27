@@ -10,7 +10,7 @@ This crate provides the generic crawler engine and the request, handler, routing
 
 ```toml
 [dependencies]
-millipede-core = "0.1"
+millipede-core = "0.2"
 ```
 
 Most users should depend on the umbrella [`millipede`](https://crates.io/crates/millipede) crate instead.

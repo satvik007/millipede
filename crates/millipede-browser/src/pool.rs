@@ -13,7 +13,13 @@ use std::{
 };
 
 use futures_util::FutureExt;
-use millipede_core::proxy::{ProxyConfiguration, ProxyInfo, ProxyResolveContext};
+use millipede_core::{
+    proxy::{
+        ProxyConfiguration, ProxyFeedbackDisposition, ProxyFeedbackResult, ProxyFeedbackToken,
+        ProxyInfo, ProxyOutcome, ProxyResolveContext, ProxySelectionOptions,
+    },
+    session::SessionId,
+};
 use tokio::sync::{Mutex, Notify, mpsc, oneshot};
 
 use crate::{
@@ -34,7 +40,12 @@ pub struct BrowserPoolOptions<L> {
     pub page_acquire_timeout: Duration,
     /// Provider-specific options cloned for every browser launch.
     pub launch_options: L,
-    /// Optional proxy configuration resolved once per browser launch.
+    /// Optional proxy configuration resolved for each page acquisition.
+    ///
+    /// The exact selection participates in browser affinity. A page reuses only a browser launched
+    /// with the same session, proxy endpoint, and tier; otherwise an idle browser is recycled or a
+    /// compatible browser is launched. Pre-launch hooks may add launch arguments but cannot replace
+    /// a selection made by this configuration.
     pub proxy: Option<ProxyConfiguration>,
     /// Browser lifecycle hooks.
     pub hooks: BrowserHooks,
@@ -92,7 +103,8 @@ impl<L> BrowserPoolOptions<L> {
         self
     }
 
-    /// Sets the proxy configuration used for browser launches.
+    /// Sets the proxy configuration resolved for page acquisition and applied at browser launch.
+    /// Pre-launch hooks must preserve its exact selection.
     pub fn with_proxy(mut self, value: Option<ProxyConfiguration>) -> Self {
         self.proxy = value;
         self
@@ -159,12 +171,27 @@ struct PoolState<P: BrowserProvider> {
 struct BrowserSlot<P: BrowserProvider> {
     id: u64,
     browser: Option<Arc<P::Browser>>,
+    session_id: Option<SessionId>,
+    proxy_affinity: Option<ProxyAffinity>,
     open_pages: usize,
     in_flight_pages: usize,
     pages_created: u64,
     launching: bool,
     retired: bool,
     proxy: Option<ProxyInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ProxyAffinity {
+    proxy_info: Option<ProxyInfo>,
+    tier: Option<u8>,
+}
+
+#[derive(Default)]
+struct ResolvedProxy {
+    affinity: Option<ProxyAffinity>,
+    proxy_info: Option<ProxyInfo>,
+    feedback_token: Option<ProxyFeedbackToken>,
 }
 
 struct PageEntry<P: BrowserProvider> {
@@ -404,7 +431,66 @@ impl<P: BrowserProvider> BrowserPool<P> {
         }
     }
 
+    async fn resolve_proxy(&self, opts: &PageOptions) -> Result<ResolvedProxy, BrowserError> {
+        let Some(configuration) = &self.inner.options.proxy else {
+            return Ok(ResolvedProxy::default());
+        };
+        let mut context = ProxyResolveContext::new();
+        if let Some(request) = opts.request.as_deref() {
+            context = context.request(request).attempt(request.retry_count);
+        }
+        if let Some(session) = opts.session.as_deref() {
+            context = context.session_id(session.id());
+        }
+        let selection = configuration
+            .select_with_options(
+                context,
+                ProxySelectionOptions::new().proxy_rotation(opts.proxy_rotation),
+            )
+            .await
+            .map_err(|error| BrowserError::ProxySelection(Box::new(error)))?;
+        if selection.is_exhausted() {
+            let target = opts
+                .request
+                .as_ref()
+                .map_or("unknown target", |request| request.url.as_str());
+            return Err(BrowserError::ProxySelection(Box::new(
+                millipede_core::errors::CrawlError::non_retryable(anyhow::anyhow!(
+                    "proxy selection exhausted for {target}"
+                )),
+            )));
+        }
+        let proxy_info = selection.proxy_info().cloned();
+        Ok(ResolvedProxy {
+            affinity: Some(ProxyAffinity {
+                proxy_info: proxy_info.clone(),
+                tier: selection.tier(),
+            }),
+            proxy_info,
+            feedback_token: Some(selection.feedback_token().clone()),
+        })
+    }
+
+    fn report_resolved_proxy(
+        &self,
+        resolved: &ResolvedProxy,
+        outcome: ProxyOutcome,
+    ) -> Option<ProxyFeedbackResult> {
+        let proxy = self.inner.options.proxy.as_ref()?;
+        let token = resolved.feedback_token.as_ref()?;
+        Some(proxy.report_outcome(token, outcome))
+    }
+
     async fn acquire_page(&self, opts: PageOptions) -> Result<PageHandle, BrowserError> {
+        let mut prepared_opts = opts;
+        for hook in &self.inner.options.hooks.pre_page_create {
+            hook(&mut prepared_opts);
+        }
+        let session_id = prepared_opts
+            .session
+            .as_ref()
+            .map(|session| session.id().clone());
+        let resolved_proxy = self.resolve_proxy(&prepared_opts).await?;
         loop {
             let notified = self.inner.capacity.notified();
             tokio::pin!(notified);
@@ -416,7 +502,10 @@ impl<P: BrowserProvider> BrowserPool<P> {
                     browser: Arc<B>,
                     proxy: Option<ProxyInfo>,
                 },
-                Launch(u64),
+                Launch {
+                    id: u64,
+                    recycled: Option<Arc<B>>,
+                },
                 Wait,
             }
 
@@ -429,6 +518,8 @@ impl<P: BrowserProvider> BrowserPool<P> {
                     !slot.retired
                         && !slot.launching
                         && slot.browser.is_some()
+                        && slot.session_id.as_ref() == session_id.as_ref()
+                        && slot.proxy_affinity == resolved_proxy.affinity
                         && slot.open_pages < self.inner.options.max_open_pages_per_browser
                         && slot.pages_created < self.inner.options.retire_browser_after_page_count
                 });
@@ -443,53 +534,102 @@ impl<P: BrowserProvider> BrowserPool<P> {
                         proxy: slot.proxy.clone(),
                     }
                 } else {
-                    let live_count = state
-                        .browsers
-                        .iter()
-                        .filter(|slot| slot.launching || slot.browser.is_some())
-                        .count();
-                    #[allow(clippy::unnecessary_map_or)]
-                    let launch_allowed = self
-                        .inner
-                        .options
-                        .max_browsers
-                        .map_or(true, |maximum| live_count < maximum);
-                    if launch_allowed {
-                        let id = state.next_browser_id;
-                        state.next_browser_id = state.next_browser_id.wrapping_add(1);
-                        state.browsers.push(BrowserSlot {
-                            id,
-                            browser: None,
-                            open_pages: 0,
-                            in_flight_pages: 0,
-                            pages_created: 0,
-                            launching: true,
-                            retired: false,
-                            proxy: None,
-                        });
-                        Choice::Launch(id)
+                    let recyclable = state.browsers.iter().position(|slot| {
+                        !slot.launching
+                            && slot.browser.is_some()
+                            && slot.open_pages == 0
+                            && slot.in_flight_pages == 0
+                            && (slot.retired
+                                || slot.session_id.as_ref() != session_id.as_ref()
+                                || slot.proxy_affinity != resolved_proxy.affinity)
+                    });
+                    if let Some(index) = recyclable {
+                        let slot = &mut state.browsers[index];
+                        let recycled = slot.browser.take();
+                        slot.session_id = session_id.clone();
+                        slot.proxy_affinity = resolved_proxy.affinity.clone();
+                        slot.open_pages = 0;
+                        slot.in_flight_pages = 0;
+                        slot.pages_created = 0;
+                        slot.launching = true;
+                        slot.retired = false;
+                        slot.proxy = None;
+                        Choice::Launch {
+                            id: slot.id,
+                            recycled,
+                        }
                     } else {
-                        Choice::Wait
+                        let live_count = state
+                            .browsers
+                            .iter()
+                            .filter(|slot| slot.launching || slot.browser.is_some())
+                            .count();
+                        #[allow(clippy::unnecessary_map_or)]
+                        let launch_allowed = self
+                            .inner
+                            .options
+                            .max_browsers
+                            .map_or(true, |maximum| live_count < maximum);
+                        if launch_allowed {
+                            let id = state.next_browser_id;
+                            state.next_browser_id = state.next_browser_id.wrapping_add(1);
+                            state.browsers.push(BrowserSlot {
+                                id,
+                                browser: None,
+                                session_id: session_id.clone(),
+                                proxy_affinity: resolved_proxy.affinity.clone(),
+                                open_pages: 0,
+                                in_flight_pages: 0,
+                                pages_created: 0,
+                                launching: true,
+                                retired: false,
+                                proxy: None,
+                            });
+                            Choice::Launch { id, recycled: None }
+                        } else {
+                            Choice::Wait
+                        }
                     }
                 }
             };
 
             match choice {
                 Choice::Wait => notified.await,
-                Choice::Launch(id) => {
+                Choice::Launch { id, recycled } => {
                     let mut guard = LaunchGuard::new(Arc::clone(&self.inner), id);
-                    let proxy = if let Some(configuration) = &self.inner.options.proxy {
-                        configuration
-                            .new_proxy_info(ProxyResolveContext::new())
-                            .await
-                            .map_err(|error| BrowserError::Launch(anyhow::Error::new(error)))?
-                    } else {
-                        None
-                    };
+                    if let Some(browser) = recycled {
+                        let inner = Arc::clone(&self.inner);
+                        if let Err(error) = tokio::spawn(async move {
+                            close_browser_arc(inner.as_ref(), browser).await;
+                        })
+                        .await
+                        {
+                            tracing::warn!(%error, "recycled browser close task failed");
+                        }
+                    }
                     let mut context = LaunchContext::new();
-                    context.proxy = proxy;
+                    context.proxy = resolved_proxy.proxy_info.clone();
+                    if self.inner.options.proxy.is_some() {
+                        context.mark_managed_proxy_selection();
+                    }
                     for hook in &self.inner.options.hooks.pre_launch {
                         hook(&mut context);
+                    }
+                    if let Err(error) =
+                        context.ensure_proxy_args_preserve_selection(&context.extra_args)
+                    {
+                        let _ =
+                            self.report_resolved_proxy(&resolved_proxy, ProxyOutcome::Abandoned);
+                        return Err(error);
+                    }
+                    if self.inner.options.proxy.is_some()
+                        && context.proxy != resolved_proxy.proxy_info
+                    {
+                        let _ =
+                            self.report_resolved_proxy(&resolved_proxy, ProxyOutcome::Abandoned);
+                        return Err(BrowserError::Launch(anyhow::anyhow!(
+                            "pre-launch hooks cannot override a BrowserPool proxy selection"
+                        )));
                     }
                     let launch_options = self.inner.options.launch_options.clone();
                     match self.inner.provider.launch(launch_options, &context).await {
@@ -536,20 +676,24 @@ impl<P: BrowserProvider> BrowserPool<P> {
                             guard.disarm();
                             self.inner.capacity.notify_waiters();
                         }
-                        Err(error) => return Err(error),
+                        Err(error) => {
+                            let _ = self
+                                .report_resolved_proxy(&resolved_proxy, ProxyOutcome::Abandoned);
+                            return Err(error);
+                        }
                     }
                 }
                 Choice::Existing { id, browser, proxy } => {
                     let mut guard = PageReservationGuard::new(Arc::clone(&self.inner), id);
-                    let mut prepared_opts = opts.clone();
-                    for hook in &self.inner.options.hooks.pre_page_create {
-                        hook(&mut prepared_opts);
-                    }
                     let page_result = self.inner.provider.new_page(browser.as_ref()).await;
                     drop(browser);
                     let page = match page_result {
                         Ok(page) => page,
-                        Err(error) => return Err(error),
+                        Err(error) => {
+                            let _ = self
+                                .report_resolved_proxy(&resolved_proxy, ProxyOutcome::Abandoned);
+                            return Err(error);
+                        }
                     };
                     guard.set_page(page.clone());
                     for hook in &self.inner.options.hooks.post_page_create {
@@ -560,6 +704,8 @@ impl<P: BrowserProvider> BrowserPool<P> {
                                 tracing::warn!(%close_error, "failed to close page after hook error");
                             }
                             guard.clear_page();
+                            let _ = self
+                                .report_resolved_proxy(&resolved_proxy, ProxyOutcome::Abandoned);
                             return Err(error);
                         }
                     }
@@ -578,7 +724,7 @@ impl<P: BrowserProvider> BrowserPool<P> {
                                 PageEntry {
                                     page: page.clone(),
                                     browser_id: id,
-                                    opts: prepared_opts,
+                                    opts: prepared_opts.clone(),
                                     closing: false,
                                     close_notify: Arc::new(Notify::new()),
                                 },
@@ -601,6 +747,7 @@ impl<P: BrowserProvider> BrowserPool<P> {
                         shared: Arc::new(HandleShared {
                             id: page_id,
                             close_state: AtomicU8::new(HANDLE_OPEN),
+                            proxy_feedback_token: resolved_proxy.feedback_token.clone(),
                             closer: Some(closer),
                         }),
                     });
@@ -935,6 +1082,12 @@ trait PoolCloser: Send + Sync {
     async fn close_now(self: Arc<Self>, id: PageId) -> Result<(), BrowserError>;
     fn enqueue_close(self: Arc<Self>, id: PageId);
     fn enqueue_finalize(self: Arc<Self>);
+    fn report_proxy_outcome(
+        &self,
+        token: &ProxyFeedbackToken,
+        outcome: ProxyOutcome,
+        disposition: ProxyFeedbackDisposition,
+    ) -> Option<ProxyFeedbackResult>;
 }
 
 #[async_trait::async_trait]
@@ -958,6 +1111,18 @@ impl<P: BrowserProvider> PoolCloser for PoolInner<P> {
             inner: Arc::clone(&self),
         });
     }
+
+    fn report_proxy_outcome(
+        &self,
+        token: &ProxyFeedbackToken,
+        outcome: ProxyOutcome,
+        disposition: ProxyFeedbackDisposition,
+    ) -> Option<ProxyFeedbackResult> {
+        self.options
+            .proxy
+            .as_ref()
+            .map(|proxy| proxy.report_outcome_with_disposition(token, outcome, disposition))
+    }
 }
 
 const HANDLE_OPEN: u8 = 0;
@@ -967,6 +1132,7 @@ const HANDLE_CLOSED: u8 = 2;
 struct HandleShared {
     id: PageId,
     close_state: AtomicU8,
+    proxy_feedback_token: Option<ProxyFeedbackToken>,
     /// A strong closer is cloned into every queued command, so the worker can finish cleanup even
     /// after the owning `BrowserPool` and the last page handle have both been dropped.
     closer: Option<Arc<dyn PoolCloser>>,
@@ -1010,6 +1176,41 @@ impl PageHandle {
     /// Returns the proxy resolved for the browser that owns this page.
     pub fn proxy_info(&self) -> Option<&ProxyInfo> {
         self.proxy.as_ref()
+    }
+
+    /// Returns whether this page has an exact selection from a configured proxy policy.
+    ///
+    /// A managed direct tier returns `true` here while [`Self::proxy_info`] remains `None`.
+    pub fn has_proxy_selection(&self) -> bool {
+        self.shared.proxy_feedback_token.is_some()
+    }
+
+    /// Reports the outcome for this page's exact proxy selection.
+    ///
+    /// Cloned page handles share a one-shot feedback token. Later reports return
+    /// [`ProxyFeedbackResult::Duplicate`]. Returns `None` when the pool has no proxy
+    /// configuration.
+    pub fn report_proxy_outcome(&self, outcome: ProxyOutcome) -> Option<ProxyFeedbackResult> {
+        self.report_proxy_outcome_with_disposition(
+            outcome,
+            ProxyFeedbackDisposition::ApplyTransition,
+        )
+    }
+
+    /// Reports the factual outcome with explicit control over proxy tier transitions.
+    ///
+    /// Like [`Self::report_proxy_outcome`], this consumes the page's shared exact token once across
+    /// every cloned handle.
+    pub fn report_proxy_outcome_with_disposition(
+        &self,
+        outcome: ProxyOutcome,
+        disposition: ProxyFeedbackDisposition,
+    ) -> Option<ProxyFeedbackResult> {
+        let token = self.shared.proxy_feedback_token.as_ref()?;
+        self.shared
+            .closer
+            .as_ref()
+            .and_then(|closer| closer.report_proxy_outcome(token, outcome, disposition))
     }
 
     /// Explicitly closes the page.

@@ -8,8 +8,12 @@ pub use millipede_browser as browser;
 pub use millipede_browser_chromiumoxide as browser_chromiumoxide;
 #[cfg(feature = "fingerprint")]
 pub use millipede_fingerprint as fingerprint;
+#[cfg(all(feature = "fingerprint", not(feature = "browser")))]
+pub use millipede_fingerprint::BrowserProfileInputs;
 #[cfg(feature = "fingerprint")]
-pub use millipede_fingerprint::{BrowserFingerprintGenerator, HeaderGenerator, HeaderProfile};
+pub use millipede_fingerprint::{
+    BrowserFingerprintGenerator, BrowserViewport, HeaderGenerator, HeaderProfile, IdentityProfile,
+};
 #[cfg(feature = "html")]
 pub use millipede_html as html;
 #[cfg(feature = "http")]
@@ -23,11 +27,11 @@ pub use millipede_storage_memory as storage_memory;
 pub use millipede_browser::{
     BrowserContext, BrowserCrawler, BrowserError, BrowserHooks, BrowserKind, BrowserKindBuilder,
     BrowserPage, BrowserPool, BrowserPoolOptions, BrowserPostHookCtx, BrowserPostNavigationHook,
-    BrowserPreHookCtx, BrowserPreNavigationHook, BrowserPromotionDetector, BrowserProvider,
-    BrowserResponse, DefaultPromotionDetector, GotoOptions, HttpAttemptSnapshot, LaunchContext,
-    PageClosedHook, PageHandle, PageHook, PageId, PageOptions, PagePrepHook, PreLaunchHook,
-    PromotionReason, ScreenshotOptions, SmartContext, SmartCrawler, SmartKind, SmartKindBuilder,
-    WaitUntil,
+    BrowserPreHookCtx, BrowserPreNavigationHook, BrowserProfileInputs, BrowserPromotionDetector,
+    BrowserProvider, BrowserResponse, DefaultPromotionDetector, GotoOptions, HttpAttemptSnapshot,
+    LaunchContext, PageClosedHook, PageHandle, PageHook, PageId, PageOptions, PagePrepHook,
+    PreLaunchHook, PromotionReason, ScreenshotOptions, SmartContext, SmartCrawler, SmartKind,
+    SmartKindBuilder, WaitUntil,
 };
 #[cfg(feature = "browser-chromiumoxide")]
 pub use millipede_browser_chromiumoxide::discovery::find_browser;
@@ -36,7 +40,11 @@ pub use millipede_browser_chromiumoxide::{
     ChromiumBrowser, ChromiumLaunchOptions, ChromiumPage, ChromiumoxideProvider,
 };
 /// Curated public API for ergonomic `millipede::Type` imports.
-pub use millipede_core::antibot::{AntiBotDetector, AntiBotSignals, DefaultAntiBotDetector};
+pub use millipede_core::antibot::{
+    AntiBotDetector, AntiBotSignals, BlockAction, BlockDetection, BlockEvidence, BlockExecution,
+    BlockKind, BlockPolicy, BlockPolicyInput, CompositeAntiBotDetector, DefaultAntiBotDetector,
+    DefaultBlockPolicy, DetectionConfidence, FixedBlockPolicy, MAX_BLOCK_EVIDENCE,
+};
 pub use millipede_core::autoscale::{
     AimdController, AutoscaleMode, AutoscaledPool, AutoscaledPoolOptions, ClientLoadSignal,
     ClientLoadSignalHandle, CpuLoadSignal, CpuLoadSignalOptions, LoadSignal, LoadSnapshot,
@@ -53,7 +61,7 @@ pub use millipede_core::crawler::{
 pub use millipede_core::enqueue::{
     EnqueueLinker, EnqueueLinksOptions, EnqueueResult, SkipReason, SkippedUrl,
 };
-pub use millipede_core::errors::{AntiBotTech, CrawlError};
+pub use millipede_core::errors::{AntiBotTech, BlockFailure, CrawlError};
 pub use millipede_core::events::{
     CrawlerEvent, EventBus, EventStream, HandledRequest, RequestFinalState, ResultStream,
 };
@@ -68,8 +76,10 @@ pub use millipede_core::link_extraction::{
     SkippedHandler, TransformResult, UrlMatch, UrlPattern,
 };
 pub use millipede_core::proxy::{
-    ProxyBuckets, ProxyConfiguration, ProxyInfo, ProxyKind, ProxyResolveContext, ProxyResolver,
-    ProxyRouteContext, ProxyStrategy, RotationStrategy,
+    ProxyBuckets, ProxyConfiguration, ProxyExhaustionPolicy, ProxyFeedbackDisposition,
+    ProxyFeedbackResult, ProxyFeedbackToken, ProxyInfo, ProxyKind, ProxyOutcome,
+    ProxyResolveContext, ProxyResolver, ProxyRouteContext, ProxySelection, ProxySelectionOptions,
+    ProxyStrategy, RotationStrategy, TieredProxyOptions,
 };
 pub use millipede_core::request::{
     HeaderMap, IntoUrl, Method, Request, RequestBody, RequestBuildError, RequestBuilder, RequestId,
@@ -80,8 +90,8 @@ pub use millipede_core::retry_strategy::{
 };
 pub use millipede_core::router::{HasRequest, MethodFilter, Router};
 pub use millipede_core::session::{
-    SESSION_POOL_PERSIST_KEY, Session, SessionConfig, SessionId, SessionPool, SessionPoolOptions,
-    SessionToken,
+    SESSION_POOL_PERSIST_KEY, Session, SessionConfig, SessionId, SessionIdentity, SessionPool,
+    SessionPoolOptions, SessionToken,
 };
 pub use millipede_core::sitemap::{
     RequestQueueWithSitemap, SITEMAP_STATE_KEY, SitemapEntry, SitemapRequestList,

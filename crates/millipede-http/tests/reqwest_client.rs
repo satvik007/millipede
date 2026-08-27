@@ -284,6 +284,10 @@ async fn header_generator_applies_deterministic_profile() {
         generated_b.headers.get(USER_AGENT)
     );
     assert_eq!(explicit.headers.get(USER_AGENT).unwrap(), "explicit-agent");
+    assert!(
+        explicit.headers.get("accept-language").is_none(),
+        "an explicit User-Agent must not be mixed with generated companion headers"
+    );
 }
 
 #[tokio::test]

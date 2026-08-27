@@ -25,6 +25,7 @@ pub use detect::{
 pub use error::BrowserError;
 pub use hooks::{BrowserHooks, PageClosedHook, PageHook, PagePrepHook, PreLaunchHook};
 pub use kind::{BrowserContext, BrowserCrawler, BrowserKind, BrowserKindBuilder};
+pub use millipede_fingerprint::BrowserProfileInputs;
 pub use nav::{
     BrowserPostHookCtx, BrowserPostNavigationHook, BrowserPreHookCtx, BrowserPreNavigationHook,
 };
@@ -41,9 +42,9 @@ pub mod prelude {
         BrowserContext, BrowserCrawler, BrowserError, BrowserHooks, BrowserKind,
         BrowserKindBuilder, BrowserPage, BrowserPool, BrowserPoolOptions, BrowserPostHookCtx,
         BrowserPostNavigationHook, BrowserPreHookCtx, BrowserPreNavigationHook,
-        BrowserPromotionDetector, BrowserProvider, BrowserResponse, DefaultPromotionDetector,
-        GotoOptions, HttpAttemptSnapshot, LaunchContext, PageClosedHook, PageHandle, PageHook,
-        PageId, PageOptions, PagePrepHook, PreLaunchHook, PromotionReason, ScreenshotOptions,
-        SmartContext, SmartCrawler, SmartKind, SmartKindBuilder, WaitUntil,
+        BrowserProfileInputs, BrowserPromotionDetector, BrowserProvider, BrowserResponse,
+        DefaultPromotionDetector, GotoOptions, HttpAttemptSnapshot, LaunchContext, PageClosedHook,
+        PageHandle, PageHook, PageId, PageOptions, PagePrepHook, PreLaunchHook, PromotionReason,
+        ScreenshotOptions, SmartContext, SmartCrawler, SmartKind, SmartKindBuilder, WaitUntil,
     };
 }

@@ -139,7 +139,7 @@ impl BrowserHooks {
         })
     }
 
-    /// Adds v0.1 browser fingerprint header/context consistency.
+    /// Adds v0.2 coherent browser fingerprint headers and provider inputs.
     ///
     /// This does not patch navigator, canvas, or WebGL properties. See
     /// `docs/guide/fingerprinting.md` for the documented limits.
@@ -147,27 +147,48 @@ impl BrowserHooks {
         self,
         generator: Arc<millipede_fingerprint::BrowserFingerprintGenerator>,
     ) -> Self {
-        self.push_post_page_create(move |page, opts| {
-            let generator = Arc::clone(&generator);
+        let profile_generator = Arc::clone(&generator);
+        self.push_pre_page_create(move |opts| {
+            let identity = opts
+                .session
+                .as_ref()
+                .map(|session| session.identity().clone())
+                .or_else(|| {
+                    opts.request.as_ref().map(|request| {
+                        millipede_core::session::SessionIdentity::from_id(
+                            millipede_core::session::SessionId::from(request.unique_key.clone()),
+                        )
+                    })
+                })
+                .unwrap_or_else(|| {
+                    millipede_core::session::SessionIdentity::from_id(
+                        millipede_core::session::SessionId::from("session-anonymous".to_owned()),
+                    )
+                });
+            let profile = profile_generator.generate_for_identity(&identity);
+            if let Ok(user_agent) = http::HeaderValue::from_str(&profile.header_profile.user_agent)
+            {
+                opts.extra_headers
+                    .insert(http::header::USER_AGENT, user_agent);
+            }
+            for (name, value) in &profile.header_profile.headers {
+                if let (Ok(name), Ok(value)) = (
+                    http::HeaderName::from_bytes(name.as_bytes()),
+                    http::HeaderValue::from_str(value),
+                ) {
+                    opts.extra_headers.insert(name, value);
+                }
+            }
+            opts.identity_profile = Some(profile);
+        })
+        .push_post_page_create(move |page, opts| {
             Box::pin(async move {
-                let seed = opts
-                    .session
-                    .as_ref()
-                    .map(|session| session.id().as_str().to_owned())
-                    .unwrap_or_else(|| "anonymous".to_owned());
-                let profile = generator.generate(&seed);
-                let mut headers = http::HeaderMap::new();
-                if let Ok(user_agent) = http::HeaderValue::from_str(&profile.user_agent) {
-                    headers.insert(http::header::USER_AGENT, user_agent);
+                if let Some(profile) = &opts.identity_profile {
+                    page.apply_identity_profile(&profile.browser).await?;
                 }
-                for (name, value) in profile.headers {
-                    if let Ok(name) = http::HeaderName::from_bytes(name.as_bytes()) {
-                        if let Ok(value) = http::HeaderValue::from_str(&value) {
-                            headers.insert(name, value);
-                        }
-                    }
+                if !opts.extra_headers.is_empty() {
+                    page.set_extra_headers(&opts.extra_headers).await?;
                 }
-                page.set_extra_headers(&headers).await?;
                 Ok(())
             })
         })

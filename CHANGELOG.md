@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added opt-in adaptive HTML processing with lazy DOM materialization and streaming link
+  extraction while preserving eager DOM as the default.
+- Added coherent session identities spanning HTTP headers, browser initialization inputs,
+  deterministic proxy affinity, and a reserved future transport-profile key.
+- Added typed block detection and mitigation policy with retry, proxy rotation, identity rotation,
+  smart-browser promotion, and terminal actions.
+- Added exact proxy-selection feedback, bounded per-domain tier learning, deterministic endpoint
+  rotation, exhaustion policies, and lower-tier recovery probes.
+- Expanded composable anti-bot classification for common CDN, WAF, CAPTCHA, and rate-limit
+  signals with bounded evidence and conservative successful-response guards.
+
 ## millipede-core [0.1.1] - 2026-07-19
 
 ### Fixed

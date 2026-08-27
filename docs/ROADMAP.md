@@ -2,6 +2,9 @@
 
 > This is a phased plan for building [Millipede](./INTERFACE.md) from an empty repository to a 1.0 release. Each phase ends in a usable, tested artifact. Phases are not strictly time-boxed — they are *scope-boxed*.
 
+For post-0.1 release work, see [Roadmap 2.0](./ROADMAP-2.0.md). It supersedes this build-out plan
+for releases 0.2 through 0.6.
+
 The companion `INTERFACE.md` describes the target API. This document describes *the order in which we build it, what we depend on, and what we ship at each step*.
 
 ---

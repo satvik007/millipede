@@ -58,7 +58,7 @@ impl Default for ReqwestClientOptions {
             default_timeout: Duration::from_secs(30),
             max_cached_clients: 8,
             default_user_agent: Some(
-                "millipede/0.1 (+https://github.com/satvik007/millipede)".to_owned(),
+                "millipede/0.2 (+https://github.com/satvik007/millipede)".to_owned(),
             ),
             header_generator: Arc::new(millipede_fingerprint::HeaderGenerator::new()),
         }
@@ -192,25 +192,25 @@ impl ReqwestClient {
         loop {
             let client = self.client_for(request.proxy.as_ref())?;
             let mut headers = request.headers.clone();
-            if request.use_header_generator {
+            // An explicit User-Agent is an explicit opt-out from the generated profile. Mixing
+            // it with companion headers from an unrelated browser would create a contradictory
+            // identity. When generation is active, its fingerprint-controlled headers replace
+            // caller values while unrelated request headers remain intact.
+            if request.use_header_generator && !headers.contains_key(USER_AGENT) {
                 let seed = request
                     .session_token
                     .as_ref()
                     .map(|token| token.as_str().to_owned())
                     .unwrap_or_else(|| current_url.as_str().to_owned());
                 let profile = self.options.header_generator.generate(&seed);
-                if !headers.contains_key(USER_AGENT) {
-                    if let Ok(value) = profile.user_agent.parse() {
-                        headers.insert(USER_AGENT, value);
-                    }
+                if let Ok(value) = profile.user_agent.parse() {
+                    headers.insert(USER_AGENT, value);
                 }
                 for (name, value) in profile.headers {
                     if let (Ok(name), Ok(value)) =
                         (name.parse::<HeaderName>(), value.parse::<HeaderValue>())
                     {
-                        if !headers.contains_key(&name) {
-                            headers.insert(name, value);
-                        }
+                        headers.insert(name, value);
                     }
                 }
             }

@@ -10,7 +10,7 @@ This crate adds synchronized HTML parsing, owned CSS-selector helpers, and link 
 
 ```toml
 [dependencies]
-millipede-html = "0.1"
+millipede-html = "0.2"
 ```
 
 Most users should depend on the umbrella [`millipede`](https://crates.io/crates/millipede) crate instead.
@@ -48,6 +48,28 @@ crawler.run(["https://example.com/"]).await?;
 # Ok(())
 # }
 ```
+
+## Processing modes
+
+`HtmlKind` keeps eager DOM parsing as its default. Crawls that mostly discover ordinary links can
+opt into adaptive processing, which streams eligible default-link extraction and materializes the
+same `scraper` DOM only when a handler or selector needs it:
+
+```rust,no_run
+use millipede_html::{HtmlKind, HtmlProcessingMode};
+
+# fn build() -> Result<(), millipede_core::http_client::HttpClientError> {
+let kind = HtmlKind::builder()
+    .processing_mode(HtmlProcessingMode::Adaptive)
+    .build()?;
+# let _ = kind;
+# Ok(())
+# }
+```
+
+Adaptive mode preserves eager mode's link ordering and base-URL behavior. Custom selectors,
+XHTML, non-UTF-8 bodies, and HTML constructs that need tree-builder semantics automatically use
+the DOM path.
 
 ## Part of Millipede
 

@@ -6,6 +6,10 @@ use async_trait::async_trait;
 use chromiumoxide::{
     Page,
     cdp::browser_protocol::{
+        emulation::{
+            SetDeviceMetricsOverrideParams, SetLocaleOverrideParams, SetTimezoneOverrideParams,
+            SetUserAgentOverrideParams,
+        },
         network::{Headers, SetCookiesParams, SetExtraHttpHeadersParams},
         page::CaptureScreenshotFormat,
     },
@@ -13,7 +17,8 @@ use chromiumoxide::{
 };
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use millipede_browser::{
-    BrowserError, BrowserPage, BrowserResponse, GotoOptions, ScreenshotOptions, WaitUntil,
+    BrowserError, BrowserPage, BrowserProfileInputs, BrowserResponse, GotoOptions,
+    ScreenshotOptions, WaitUntil,
 };
 use millipede_core::cookies::Cookie;
 use serde_json::{Map, Value};
@@ -192,6 +197,45 @@ impl BrowserPage for ChromiumPage {
         Ok(())
     }
 
+    async fn apply_identity_profile(
+        &self,
+        profile: &BrowserProfileInputs,
+    ) -> Result<(), BrowserError> {
+        let user_agent = SetUserAgentOverrideParams::builder()
+            .user_agent(profile.user_agent.clone())
+            .accept_language(profile.locale.clone())
+            .platform(navigator_platform(&profile.platform))
+            .build()
+            .map_err(|error| BrowserError::Protocol(anyhow::anyhow!(error)))?;
+        self.page
+            .execute(user_agent)
+            .await
+            .map_err(|error| BrowserError::Protocol(anyhow::Error::new(error)))?;
+
+        self.page
+            .execute(
+                SetLocaleOverrideParams::builder()
+                    .locale(profile.locale.replace('-', "_"))
+                    .build(),
+            )
+            .await
+            .map_err(|error| BrowserError::Protocol(anyhow::Error::new(error)))?;
+        self.page
+            .execute(SetTimezoneOverrideParams::new(profile.timezone.clone()))
+            .await
+            .map_err(|error| BrowserError::Protocol(anyhow::Error::new(error)))?;
+        self.page
+            .execute(SetDeviceMetricsOverrideParams::new(
+                i64::from(profile.viewport.width),
+                i64::from(profile.viewport.height),
+                1.0,
+                profile.mobile,
+            ))
+            .await
+            .map_err(|error| BrowserError::Protocol(anyhow::Error::new(error)))?;
+        Ok(())
+    }
+
     async fn wait_for_selector(
         &self,
         selector: &str,
@@ -240,5 +284,30 @@ impl BrowserPage for ChromiumPage {
             .await
             .map_err(|error| BrowserError::Protocol(anyhow::Error::new(error)))?;
         Ok(bytes::Bytes::from(bytes))
+    }
+}
+
+fn navigator_platform(client_hint_platform: &str) -> String {
+    match client_hint_platform {
+        "Windows" => "Win32",
+        "macOS" => "MacIntel",
+        "Android" => "Linux armv8l",
+        "Linux" => "Linux x86_64",
+        platform => platform,
+    }
+    .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::navigator_platform;
+
+    #[test]
+    fn client_hint_platforms_map_to_navigator_values() {
+        assert_eq!(navigator_platform("Windows"), "Win32");
+        assert_eq!(navigator_platform("macOS"), "MacIntel");
+        assert_eq!(navigator_platform("Android"), "Linux armv8l");
+        assert_eq!(navigator_platform("Linux"), "Linux x86_64");
+        assert_eq!(navigator_platform("CustomOS"), "CustomOS");
     }
 }

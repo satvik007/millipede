@@ -178,8 +178,10 @@ impl BrowserPromotionDetector for DefaultPromotionDetector {
             attempt.body,
             attempt.final_url,
         );
-        if let Some(tech) = self.anti_bot.detect(&signals) {
-            return Some(PromotionReason::KnownAntiBot(tech));
+        if let Some(detection) = self.anti_bot.classify(&signals) {
+            return Some(PromotionReason::KnownAntiBot(
+                detection.technology.unwrap_or(AntiBotTech::Unknown),
+            ));
         }
 
         if let Some(html) = attempt.html {
@@ -226,10 +228,25 @@ mod tests {
             DefaultPromotionDetector::new().should_promote(&snapshot(
                 &request,
                 &headers,
-                b"<html><body>Just a moment...</body></html>",
+                b"<html><body>Just a moment...<div id=\"cf-chl-widget\"></div></body></html>",
                 http::StatusCode::OK,
             )),
             Some(PromotionReason::KnownAntiBot(AntiBotTech::Cloudflare))
+        );
+    }
+
+    #[test]
+    fn generic_success_phrase_does_not_promote() {
+        let request = request();
+        let headers = http::HeaderMap::new();
+        assert_eq!(
+            DefaultPromotionDetector::new().should_promote(&snapshot(
+                &request,
+                &headers,
+                b"<html><body>Just a moment while the article loads.</body></html>",
+                http::StatusCode::OK,
+            )),
+            None
         );
     }
 

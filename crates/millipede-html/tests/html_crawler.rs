@@ -12,6 +12,7 @@ use millipede_core::{
     errors::CrawlError,
     handler::FailedRequestContext,
     http_client::{HttpClient, HttpClientError, HttpRequest, HttpResponse, StreamingResponse},
+    proxy::{ProxyConfiguration, TieredProxyOptions},
     session::{SessionPool, SessionPoolOptions},
     storage::{DatasetExt, ListOptions, StorageClient},
 };
@@ -41,6 +42,7 @@ fn html(path: &str, body: &str) -> HttpResponse {
 struct StaticClient {
     responses: HashMap<String, HttpResponse>,
     calls: Mutex<Vec<String>>,
+    proxies: Mutex<Vec<Option<Url>>>,
 }
 
 impl StaticClient {
@@ -61,6 +63,7 @@ impl StaticClient {
                 })
                 .collect(),
             calls: Mutex::new(Vec::new()),
+            proxies: Mutex::new(Vec::new()),
         })
     }
 
@@ -78,6 +81,10 @@ impl StaticClient {
 impl HttpClient for StaticClient {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpClientError> {
         let path = request.url.path().to_owned();
+        self.proxies
+            .lock()
+            .expect("proxies mutex poisoned")
+            .push(request.proxy.clone());
         self.calls
             .lock()
             .expect("calls mutex poisoned")
@@ -97,6 +104,42 @@ impl HttpClient for StaticClient {
             Box::pin(stream::empty()),
         ))
     }
+}
+
+#[tokio::test]
+async fn unsupported_content_abandons_exact_proxy_feedback_without_advancing_the_tier()
+-> Result<(), Box<dyn std::error::Error>> {
+    let client = StaticClient::new([
+        response("/asset", "not html", Some("application/json")),
+        html("/page", "<html><body>ok</body></html>"),
+    ]);
+    let low = Url::parse("http://low-proxy.invalid:4101")?;
+    let high = Url::parse("http://high-proxy.invalid:4102")?;
+    let kind = HtmlKind::builder()
+        .http_client(client.clone())
+        .disable_sessions()
+        .proxy(ProxyConfiguration::tiered_with_options(
+            vec![vec![Some(low.clone())], vec![Some(high)]],
+            TieredProxyOptions::new().probe_after_successes(1),
+        ))
+        .build()?;
+    let crawler = Crawler::builder(kind)
+        .max_concurrency(1)
+        .max_request_retries(0)
+        .request_handler(|_: HtmlContext| async { Ok(()) })
+        .storage_client(Arc::new(MemoryStorageClient::new()))
+        .build()
+        .await?;
+
+    let stats = crawler.run([url("/asset"), url("/page")]).await?;
+
+    assert_eq!(stats.requests_failed, 1);
+    assert_eq!(stats.requests_finished, 1);
+    assert_eq!(
+        *client.proxies.lock().expect("proxies mutex poisoned"),
+        vec![Some(low.clone()), Some(low)]
+    );
+    Ok(())
 }
 
 fn kind(client: Arc<StaticClient>) -> Result<HtmlKind, HttpClientError> {

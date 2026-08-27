@@ -6,8 +6,32 @@ use async_trait::async_trait;
 use chromiumoxide::{Browser, BrowserConfig};
 use futures_util::StreamExt;
 use millipede_browser::{BrowserError, BrowserProvider, LaunchContext};
+use millipede_core::proxy::ProxyInfo;
 
 use crate::{ChromiumLaunchOptions, ChromiumPage};
+
+struct PreparedLaunchProxy {
+    argument: String,
+    authenticated: bool,
+}
+
+fn prepare_launch_proxy(proxy: &ProxyInfo) -> Result<PreparedLaunchProxy, BrowserError> {
+    let mut sanitized = proxy.url.clone();
+    sanitized.set_username("").map_err(|()| {
+        BrowserError::Launch(anyhow::anyhow!(
+            "configured proxy URL cannot be sanitized for Chromium"
+        ))
+    })?;
+    sanitized.set_password(None).map_err(|()| {
+        BrowserError::Launch(anyhow::anyhow!(
+            "configured proxy URL cannot be sanitized for Chromium"
+        ))
+    })?;
+    Ok(PreparedLaunchProxy {
+        argument: format!("--proxy-server={sanitized}"),
+        authenticated: proxy.username.is_some() || proxy.password.is_some(),
+    })
+}
 
 fn page_was_already_closed(error: &chromiumoxide::error::CdpError) -> bool {
     if matches!(
@@ -49,6 +73,16 @@ impl BrowserProvider for ChromiumoxideProvider {
         opts: Self::LaunchOptions,
         ctx: &LaunchContext,
     ) -> Result<Self::Browser, BrowserError> {
+        ctx.ensure_proxy_args_preserve_selection(opts.additional_args())?;
+        let prepared_proxy = ctx.proxy.as_ref().map(prepare_launch_proxy).transpose()?;
+        if prepared_proxy
+            .as_ref()
+            .is_some_and(|proxy| proxy.authenticated)
+        {
+            return Err(BrowserError::Launch(anyhow::anyhow!(
+                "authenticated proxies are not supported by the Chromiumoxide provider"
+            )));
+        }
         let executable = opts
             .executable_path()
             .map(ToOwned::to_owned)
@@ -79,8 +113,8 @@ impl BrowserProvider for ChromiumoxideProvider {
         if let Some((width, height)) = opts.viewport() {
             builder = builder.window_size(width, height);
         }
-        if let Some(proxy) = &ctx.proxy {
-            builder = builder.arg(format!("--proxy-server={}", proxy.url));
+        if let Some(proxy) = prepared_proxy {
+            builder = builder.arg(proxy.argument);
         }
         for argument in opts.additional_args().iter().chain(&ctx.extra_args) {
             builder = builder.arg(argument.clone());
@@ -149,6 +183,106 @@ impl BrowserProvider for ChromiumoxideProvider {
             Err(error)
         } else {
             Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use millipede_browser::{BrowserPool, BrowserPoolOptions, PageOptions};
+    use millipede_core::proxy::{ProxyConfiguration, ProxyInfo};
+
+    use super::*;
+
+    #[test]
+    fn authenticated_proxy_is_sanitized_before_it_can_reach_argv() {
+        let proxy = ProxyInfo::from_url(
+            url::Url::parse("http://proxy%2Duser:p%40ssword@proxy.example:8080").unwrap(),
+        );
+
+        let prepared = prepare_launch_proxy(&proxy).unwrap();
+
+        assert_eq!(
+            prepared.argument,
+            "--proxy-server=http://proxy.example:8080/"
+        );
+        assert!(!prepared.argument.contains("proxy%2Duser"));
+        assert!(!prepared.argument.contains("p%40ssword"));
+        assert!(prepared.authenticated);
+    }
+
+    #[test]
+    fn password_without_username_is_still_authenticated_and_sanitized() {
+        let proxy =
+            ProxyInfo::from_url(url::Url::parse("http://:only-secret@proxy.example:8080").unwrap());
+
+        let prepared = prepare_launch_proxy(&proxy).unwrap();
+
+        assert_eq!(
+            prepared.argument,
+            "--proxy-server=http://proxy.example:8080/"
+        );
+        assert!(!prepared.argument.contains("only-secret"));
+        assert!(prepared.authenticated);
+    }
+
+    #[test]
+    fn unauthenticated_proxy_is_prepared_for_chromium_argv() {
+        let proxy = ProxyInfo::from_url(
+            url::Url::parse("http://proxy.example:8080").expect("proxy URL must parse"),
+        );
+
+        let prepared = prepare_launch_proxy(&proxy).unwrap();
+
+        assert_eq!(
+            prepared.argument,
+            "--proxy-server=http://proxy.example:8080/"
+        );
+        assert!(!prepared.authenticated);
+    }
+
+    #[tokio::test]
+    async fn authenticated_proxy_is_rejected_before_browser_discovery_without_secret_leakage() {
+        let secret = "never-log-this-secret";
+        let proxy = ProxyInfo::from_url(
+            url::Url::parse(&format!(
+                "http://encoded%2Duser:{secret}@proxy.example:8080"
+            ))
+            .unwrap(),
+        );
+        let context = LaunchContext::new().proxy(proxy);
+
+        let error = match ChromiumoxideProvider
+            .launch(ChromiumLaunchOptions::default(), &context)
+            .await
+        {
+            Ok(_) => panic!("authenticated proxy must be rejected"),
+            Err(error) => error,
+        };
+        let message = error.to_string();
+
+        assert!(matches!(error, BrowserError::Launch(_)));
+        assert!(message.contains("authenticated proxies are not supported"));
+        assert!(!message.contains(secret));
+        assert!(!message.contains("encoded%2Duser"));
+    }
+
+    #[tokio::test]
+    async fn managed_proxy_rejects_conflicting_native_chromium_args_before_discovery() {
+        for argument in [
+            "--proxy-server=http://override.example:9000",
+            "--no-proxy-server",
+        ] {
+            let proxy = url::Url::parse("http://managed.example:8080").unwrap();
+            let options = BrowserPoolOptions::new()
+                .with_launch_options(ChromiumLaunchOptions::default().with_arg(argument))
+                .with_proxy(Some(ProxyConfiguration::round_robin([proxy])));
+            let pool = BrowserPool::new(ChromiumoxideProvider, options);
+
+            let error = pool.new_page(PageOptions::new()).await.unwrap_err();
+            assert!(matches!(&error, BrowserError::Launch(_)));
+            assert!(error.to_string().contains("managed proxy selection"));
+            pool.shutdown().await.unwrap();
         }
     }
 }

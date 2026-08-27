@@ -147,12 +147,27 @@ async fn persistence_round_trips_score_cookies_and_original_expiry() {
     ));
     original.mark_bad().await;
     let original_id = original.id().clone();
+    let original_identity = original.identity().clone();
     durable.persist().await.unwrap();
     let round_trip =
         SessionPool::new(SessionPoolOptions::default().with_persist_state_key("durable"));
     round_trip.attach_persistence(kvs2);
     round_trip.restore().await.unwrap();
     let loaded = round_trip.session(Some(&original_id)).await;
+    assert_eq!(loaded.identity(), &original_identity);
+    assert_eq!(loaded.id(), original_identity.id());
+    assert_eq!(
+        loaded.identity().fingerprint_seed(),
+        original_identity.fingerprint_seed()
+    );
+    assert_eq!(
+        loaded.identity().proxy_session_key(),
+        original_identity.proxy_session_key()
+    );
+    assert_eq!(
+        loaded.identity().transport_profile_key(),
+        original_identity.transport_profile_key()
+    );
     assert_eq!(loaded.error_score().await, 1.0);
     assert!(
         loaded

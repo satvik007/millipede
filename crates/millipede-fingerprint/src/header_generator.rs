@@ -1,8 +1,6 @@
-use std::{
-    collections::hash_map::DefaultHasher,
-    hash::{Hash, Hasher},
-    sync::OnceLock,
-};
+use std::sync::OnceLock;
+
+use millipede_core::session::SessionIdentity;
 
 const HEADER_PROFILES_JSON: &str = include_str!("../data/header_profiles.json");
 
@@ -51,11 +49,32 @@ impl HeaderGenerator {
 
     /// Returns the profile selected deterministically by `seed`.
     pub fn generate(&self, seed: &str) -> HeaderProfile {
-        let mut hasher = DefaultHasher::new();
-        seed.as_bytes().hash(&mut hasher);
-        let index = hasher.finish() as usize % self.profiles.len();
+        let index = stable_profile_index(seed, self.profiles.len());
         self.profiles[index].clone()
     }
+
+    /// Returns the header profile selected for a coherent session identity.
+    ///
+    /// This is additive to [`Self::generate`] and deliberately uses the identity's canonical
+    /// fingerprint seed, preserving the profile chosen by existing session-ID-based callers.
+    pub fn generate_for_identity(&self, identity: &SessionIdentity) -> HeaderProfile {
+        self.generate(identity.fingerprint_seed())
+    }
+}
+
+/// Stable FNV-1a selection keeps a restored session on the same header profile across Rust
+/// versions and platforms. `DefaultHasher` is deterministic within one build but does not promise
+/// a stable algorithm as part of Rust's API contract.
+fn stable_profile_index(seed: &str, len: usize) -> usize {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+
+    let mut hash = OFFSET;
+    for byte in seed.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(PRIME);
+    }
+    (hash % len as u64) as usize
 }
 
 impl Default for HeaderGenerator {
@@ -68,7 +87,14 @@ impl Default for HeaderGenerator {
 mod tests {
     use std::collections::HashSet;
 
+    use millipede_core::session::{SessionId, SessionIdentity};
+
     use super::HeaderGenerator;
+
+    #[test]
+    fn profile_hash_is_a_stable_cross_platform_contract() {
+        assert_eq!(super::stable_profile_index("session-A", 17), 16);
+    }
 
     #[test]
     fn same_seed_is_deterministic_across_fresh_instances() {
@@ -123,6 +149,17 @@ mod tests {
                 .headers
                 .iter()
                 .all(|(name, value)| !name.is_empty() && !value.is_empty())
+        );
+    }
+
+    #[test]
+    fn identity_api_preserves_the_legacy_seed_mapping() {
+        let identity = SessionIdentity::from_id(SessionId::from("session-identity".to_owned()));
+        let generator = HeaderGenerator::new();
+
+        assert_eq!(
+            generator.generate_for_identity(&identity),
+            generator.generate(identity.fingerprint_seed())
         );
     }
 }

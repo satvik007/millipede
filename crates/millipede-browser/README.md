@@ -10,7 +10,7 @@ This crate defines [Millipede](https://github.com/satvik007/millipede)'s provide
 
 ```toml
 [dependencies]
-millipede-browser = "0.1"
+millipede-browser = "0.2"
 ```
 
 Most users should depend on the umbrella [`millipede`](https://crates.io/crates/millipede) crate instead.

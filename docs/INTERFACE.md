@@ -602,7 +602,7 @@ Inside `EnqueueLinker::send()` (in order, short-circuiting on first reject):
 
 For `HttpContext` (no DOM), only `EnqueueLinker::urls(...)` is available; selector-based extraction returns a compile-time error because the extractor is `None`.
 
-Implementation note: `HtmlContext` exposes `Arc<SynchronizedHtml>` for ergonomic synchronized handler queries over the parsed `scraper::Html`. Common helpers return owned values; `lock()` exposes every `scraper::Html` method through `MutexGuard` dereferencing and must be dropped before `.await`. The engine is not required to use `scraper` for its own link-discovery pass. Phase 5 benchmarks `scraper` against a streaming `lol_html` extractor with precompiled selectors; if streaming extraction materially reduces memory or latency, `EnqueueLinker` uses it internally while preserving the public synchronized handler API.
+Implementation note: `HtmlContext` exposes `Arc<SynchronizedHtml>` for ergonomic synchronized handler queries over the parsed `scraper::Html`. Common helpers return owned values; `lock()` exposes every `scraper::Html` method through `MutexGuard` dereferencing and must be dropped before `.await`. `HtmlProcessingMode::EagerDom` remains the default. The opt-in `Adaptive` mode uses the streaming `lol_html` path for eligible default-link discovery, lazily materializes the `scraper` DOM on first handler access, and falls back to that DOM for custom selectors, XHTML, non-UTF-8 bodies, or constructs that require tree-builder semantics. Both paths preserve the same ordered frontier and base-URL behavior.
 
 ---
 
@@ -924,6 +924,22 @@ impl ProxyConfiguration {
 
 Tiered proxy state tracks per-domain blocking and probes lower tiers periodically — replicating Crawlee's `tieredProxyUrls` semantics. The `null` slot in a tier means "direct, no proxy" (this matches Crawlee).
 
+### 11.1 v0.2 exact selection and bounded feedback
+
+The v0.2 implementation keeps `new_url` and `new_proxy_info` as compatibility wrappers and adds
+`select` / `select_with_options`, which return a `ProxySelection` even for a direct route. Its
+opaque `ProxyFeedbackToken` lets `report_outcome` and `report_selection` reject duplicate, stale,
+or foreign feedback instead of associating concurrent results by URL. `ProxyOutcome` distinguishes
+success, blocking, transport failure, and an unevaluated/abandoned selection. The explicit
+`ProxyFeedbackDisposition` separates factual observation from tier mutation so only a policy's
+proxy-rotation action escalates or exhausts a route.
+
+`TieredProxyOptions` bounds the per-domain map and history, controls success-count recovery probes,
+and makes highest-tier exhaustion observable/configurable; terminal `MarkExhausted` feedback is
+reported as `Unavailable` without masking the originating block metadata. Empty tiers are skipped. A session ID
+selects a deterministic endpoint within a tier; an explicit `ProxySelectionOptions` rotation
+generation changes that endpoint without changing the session.
+
 Advanced routing uses a cheap, object-safe hook:
 
 ```rust
@@ -1005,7 +1021,9 @@ CDP is the only protocol that supports the full design in pure Rust today: navig
 
 Providers are allowed to be lossy: `goto` may return `None` (no `BrowserResponse`), and interception-dependent features must degrade gracefully. The engine must not assume CDP-level capabilities from the trait alone.
 
-Fingerprint injection runs as a `post_page_create` hook supplied by `millipede-fingerprint`.
+Fingerprint injection uses page preparation plus a `post_page_create` hook supplied by
+`millipede-fingerprint`. `PageOptions::identity_profile` retains the coherent header, browser, and
+future transport inputs selected from the page's `SessionIdentity`.
 
 ### 12.2 `PageHandle` — provider-erased page wrapper
 
@@ -1247,6 +1265,9 @@ pub enum CrawlError {
     /// A known anti-bot or WAF page was detected.
     #[error("anti-bot detected: {tech:?}")]
     AntiBotDetected { tech: AntiBotTech, source: anyhow::Error },
+
+    /// A v0.2 typed block classification and its selected mitigation.
+    Blocked(Box<BlockFailure>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1257,6 +1278,12 @@ pub enum AntiBotTech {
     Kasada,
     Imperva,
     Akamai,
+    AwsWaf,
+    Sucuri,
+    Wordfence,
+    DdosGuard,
+    ArkoseLabs,
+    VercelCheckpoint,
     Custom(String),
     Unknown,
 }
@@ -1305,6 +1332,14 @@ pub trait RetryStrategy: Send + Sync + 'static {
 ```
 
 The strategy receives borrowed context and returns an owned directive. It never mutates crawler internals directly.
+
+Built-in HTTP and browser kinds send detector output through a separate `BlockPolicy` hook. Its
+`BlockPolicyInput` retains response status, session, exact proxy, whether a configured route is
+available (including a direct tier), body size, execution path, and browser availability. It
+returns exactly one `BlockAction`: `Retry`, `RotateProxy`,
+`RotateIdentity`, `PromoteBrowser`, or `Fail`. These typed actions are authoritative; ordinary
+`RetryStrategy` remains the hook for legacy/non-block failures. `SmartKind` consumes
+`PromoteBrowser` and reuses the HTTP attempt's session identity.
 
 ---
 
@@ -1592,7 +1627,7 @@ These map directly onto Crawlee's options and are wired into the engine, not sur
 - ✅ **Async-trait policy.** Object-safe traits (`StorageClient`, `Dataset`, `KeyValueStore`, `RequestQueue`, `HttpClient`, `ProxyResolver`, `BrowserPage`, `SkippedHandler`) use `#[async_trait]`. Internal generic traits and `RequestHandler<C>` use native async fn or boxed-future returns. Decision documented per-crate in an ADR.
 - ✅ **Result streaming shape.** Resolved in §4.3 and §15: `run()` returns final stats, `results()` exposes completed-request snapshots, and `events()` remains the control-plane feed. We do not make `run()` return a stream because the owned handler context is consumed and browser resources may already be cleaned up.
 - ✅ **Cookie jar concretion.** Resolved at Phase 3 (ADR-0002): custom `CookieJar` newtype over `cookie_store::CookieStore` behind `std::sync::Mutex`; `reqwest_cookie_store` rejected (would pull `reqwest` into `millipede-core`; manual redirect handling for `redirect_chain` makes reqwest's cookie layer unused; per-request jars cannot ride a per-client cookie provider).
-- ✅ **`scraper` ergonomics and engine extraction path.** Resolved at Phase 5 (ADR-0005): `selectors!` `OnceLock` macro shipped in `millipede-html`; `EnqueueLinker` extracts over the pre-parsed `Arc<millipede_html::SynchronizedHtml>`, whose owned query helpers and dereferencing lock guard provide synchronized access to the wrapped `scraper::Html`; no `ctx.selectors` registry; `lol_html` not adopted. Direct `Arc<scraper::Html>` is unsound for the `Send` context contract because scraper 0.24's `Html` is not `Sync`.
+- ✅ **`scraper` ergonomics and engine extraction path.** Resolved at Phase 5 (ADR-0005) and revised for 0.2 (ADR-0009): `selectors!` caches validated selectors; `SynchronizedHtml` provides synchronized access to `scraper::Html`; eager DOM remains the compatibility default; and opt-in adaptive processing uses `lol_html` for eligible ordered-link discovery while lazily materializing or falling back to `scraper` when DOM semantics are required. Direct `Arc<scraper::Html>` remains unsound for the `Send` context contract because scraper 0.24's `Html` is not `Sync`.
 - ✅ **Phase 8 public API naming audit.** `PageOptions` and the infallible `SessionPool::session` are the shipped names, replacing their pre-audit spellings according to the naming conventions codified in ADR-0007.
 
 - **Dynamic configuration reload.** Deferred until post-1.0; the candidate runtime-mutable subset is staged in [`docs/tracked-issues.md`](tracked-issues.md).

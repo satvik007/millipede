@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use millipede_core::{cookies::Cookie, session::Session};
+use millipede_core::{cookies::Cookie, request::Request, session::Session};
 
 use crate::BrowserError;
 
@@ -111,8 +111,14 @@ pub struct ScreenshotOptions {
 pub struct PageOptions {
     /// Session whose cookies should be synchronized with the page.
     pub session: Option<Arc<Session>>,
+    /// Crawl request whose target and identifier participate in proxy selection.
+    pub request: Option<Arc<Request>>,
+    /// Explicit generation used to rotate a session's sticky proxy endpoint.
+    pub proxy_rotation: u32,
     /// Headers to install on the page before navigation.
     pub extra_headers: http::HeaderMap,
+    /// Coherent header, browser, and future transport inputs selected for this page identity.
+    pub identity_profile: Option<millipede_fingerprint::IdentityProfile>,
 }
 
 impl PageOptions {
@@ -127,9 +133,30 @@ impl PageOptions {
         self
     }
 
+    /// Sets the crawl request associated with the page.
+    pub fn with_request(mut self, request: Arc<Request>) -> Self {
+        self.request = Some(request);
+        self
+    }
+
+    /// Sets the explicit sticky-proxy rotation generation.
+    pub fn with_proxy_rotation(mut self, proxy_rotation: u32) -> Self {
+        self.proxy_rotation = proxy_rotation;
+        self
+    }
+
     /// Replaces the page's extra request headers.
     pub fn with_extra_headers(mut self, extra_headers: http::HeaderMap) -> Self {
         self.extra_headers = extra_headers;
+        self
+    }
+
+    /// Sets the coherent fingerprint inputs associated with the page.
+    pub fn with_identity_profile(
+        mut self,
+        identity_profile: millipede_fingerprint::IdentityProfile,
+    ) -> Self {
+        self.identity_profile = Some(identity_profile);
         self
     }
 }
@@ -142,7 +169,13 @@ impl fmt::Debug for PageOptions {
                 "session_id",
                 &self.session.as_ref().map(|session| session.id()),
             )
+            .field(
+                "request_url",
+                &self.request.as_ref().map(|request| &request.url),
+            )
+            .field("proxy_rotation", &self.proxy_rotation)
             .field("extra_headers", &self.extra_headers)
+            .field("identity_profile", &self.identity_profile)
             .finish()
     }
 }
@@ -182,6 +215,16 @@ pub trait BrowserPage: Send + Sync + 'static {
 
     /// Installs additional request headers for subsequent page requests.
     async fn set_extra_headers(&self, headers: &http::HeaderMap) -> Result<(), BrowserError>;
+
+    /// Applies coherent browser initialization inputs before navigation.
+    ///
+    /// Providers that cannot emulate these inputs may retain the default no-op implementation.
+    async fn apply_identity_profile(
+        &self,
+        _profile: &millipede_fingerprint::BrowserProfileInputs,
+    ) -> Result<(), BrowserError> {
+        Ok(())
+    }
 
     /// Waits until an element matching `selector` exists or `timeout` elapses.
     async fn wait_for_selector(

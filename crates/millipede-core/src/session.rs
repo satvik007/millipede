@@ -57,6 +57,67 @@ impl From<String> for SessionId {
     }
 }
 
+/// Immutable, session-scoped identity shared by fingerprint, proxy, browser, and transport
+/// policy consumers.
+///
+/// The domain-specific keys intentionally use the canonical [`SessionId`] text. This preserves
+/// the profile selected by the existing [`SessionToken`] and seed-based fingerprint APIs while
+/// giving each consumer a named accessor. Restoring the same session ID therefore restores the
+/// exact same identity without adding another persisted random value.
+///
+/// ```
+/// use millipede_core::session::{SessionId, SessionIdentity};
+///
+/// let id = SessionId::from("session-stable".to_owned());
+/// let identity = SessionIdentity::from_id(id.clone());
+/// assert_eq!(identity.id(), &id);
+/// assert_eq!(identity.fingerprint_seed(), "session-stable");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SessionIdentity {
+    id: SessionId,
+}
+
+impl SessionIdentity {
+    /// Derives an immutable identity from a stable session identifier.
+    pub fn from_id(id: SessionId) -> Self {
+        Self { id }
+    }
+
+    /// Returns the canonical session identifier.
+    pub fn id(&self) -> &SessionId {
+        &self.id
+    }
+
+    /// Returns the deterministic seed for header and browser profile selection.
+    pub fn fingerprint_seed(&self) -> &str {
+        self.id.as_str()
+    }
+
+    /// Returns the stable key for sticky proxy selection.
+    pub fn proxy_session_key(&self) -> &str {
+        self.id.as_str()
+    }
+
+    /// Returns the stable key reserved for transport-emulation profile selection.
+    pub fn transport_profile_key(&self) -> &str {
+        self.id.as_str()
+    }
+}
+
+impl From<SessionId> for SessionIdentity {
+    fn from(id: SessionId) -> Self {
+        Self::from_id(id)
+    }
+}
+
+impl From<&SessionId> for SessionIdentity {
+    fn from(id: &SessionId) -> Self {
+        Self::from_id(id.clone())
+    }
+}
+
 /// Stable token used to keep fingerprint generation consistent within a session.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SessionToken(String);
@@ -103,15 +164,40 @@ impl From<SessionId> for SessionToken {
     }
 }
 
+impl From<&SessionIdentity> for SessionToken {
+    fn from(identity: &SessionIdentity) -> Self {
+        Self(identity.fingerprint_seed().to_owned())
+    }
+}
+
+impl From<SessionIdentity> for SessionToken {
+    fn from(identity: SessionIdentity) -> Self {
+        Self::from(&identity)
+    }
+}
+
 #[cfg(test)]
 mod session_token_tests {
-    use super::{SessionId, SessionToken};
+    use super::{SessionId, SessionIdentity, SessionToken};
 
     #[test]
     fn session_token_from_session_id_preserves_text() {
         let id = SessionId::from("session-stable".to_owned());
         assert_eq!(SessionToken::from(&id).as_str(), id.as_str());
         assert_eq!(SessionToken::from(id).as_str(), "session-stable");
+    }
+
+    #[test]
+    fn identity_keys_and_legacy_token_share_the_canonical_session_seed() {
+        let id = SessionId::from("session-coherent".to_owned());
+        let identity = SessionIdentity::from_id(id.clone());
+
+        assert_eq!(identity.id(), &id);
+        assert_eq!(identity.fingerprint_seed(), id.as_str());
+        assert_eq!(identity.proxy_session_key(), id.as_str());
+        assert_eq!(identity.transport_profile_key(), id.as_str());
+        assert_eq!(SessionToken::from(&identity).as_str(), id.as_str());
+        assert_eq!(SessionToken::from(identity).as_str(), id.as_str());
     }
 }
 
@@ -188,7 +274,7 @@ struct SessionState {
 /// assert!(session.id().as_str().starts_with("session-"));
 /// ```
 pub struct Session {
-    id: SessionId,
+    identity: SessionIdentity,
     cookies: Arc<CookieJar>,
     state: tokio::sync::Mutex<SessionState>,
     expires_at: OffsetDateTime,
@@ -200,7 +286,7 @@ impl Session {
     pub fn new(config: SessionConfig) -> Self {
         let expires_at = OffsetDateTime::now_utc() + config.max_age;
         Self {
-            id: SessionId::generate(),
+            identity: SessionIdentity::from_id(SessionId::generate()),
             cookies: Arc::new(CookieJar::new()),
             state: tokio::sync::Mutex::new(SessionState {
                 user_data: UserData::default(),
@@ -216,7 +302,7 @@ impl Session {
     fn restored(value: PersistedSession, config: SessionConfig) -> Result<Self, CrawlError> {
         let cookies = CookieJar::from_json(&value.cookies).map_err(CrawlError::non_retryable)?;
         Ok(Self {
-            id: value.id.into(),
+            identity: SessionIdentity::from_id(value.id.into()),
             cookies: Arc::new(cookies),
             state: tokio::sync::Mutex::new(SessionState {
                 user_data: UserData::default(),
@@ -231,7 +317,11 @@ impl Session {
 
     /// Returns this session's identifier.
     pub fn id(&self) -> &SessionId {
-        &self.id
+        self.identity.id()
+    }
+    /// Returns this session's immutable cross-layer identity.
+    pub fn identity(&self) -> &SessionIdentity {
+        &self.identity
     }
     /// Returns the authoritative shared cookie jar.
     pub fn cookie_jar(&self) -> &Arc<CookieJar> {
@@ -305,7 +395,7 @@ impl fmt::Debug for Session {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Session")
-            .field("id", &self.id)
+            .field("id", self.id())
             .field("expires_at", &self.expires_at)
             .finish()
     }
@@ -452,7 +542,7 @@ impl SessionPool {
         for session in sessions.iter() {
             let state = session.state.lock().await;
             persisted.push(PersistedSession {
-                id: session.id.to_string(),
+                id: session.id().to_string(),
                 cookies: session
                     .cookies
                     .to_json()

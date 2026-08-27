@@ -14,7 +14,10 @@ use millipede_core::{
     enqueue::EnqueueLinker,
     errors::CrawlError,
     http_client::{HttpClient, HttpClientError, HttpResponse},
-    proxy::{ProxyBuckets, ProxyConfiguration, ProxyInfo, ProxyStrategy},
+    proxy::{
+        ProxyBuckets, ProxyConfiguration, ProxyFeedbackDisposition, ProxyFeedbackResult, ProxyInfo,
+        ProxyOutcome, ProxyStrategy,
+    },
     request::Request,
     router::HasRequest,
     session::{Session, SessionPool, SessionPoolOptions},
@@ -187,6 +190,32 @@ pub struct HtmlContext {
     http: HttpContext,
 }
 
+impl HtmlContext {
+    /// Reports the outcome for the exact HTTP proxy selection backing this HTML response.
+    pub fn report_proxy_outcome(&self, outcome: ProxyOutcome) -> Option<ProxyFeedbackResult> {
+        self.http.report_proxy_outcome(outcome)
+    }
+
+    /// Reports exact HTTP proxy feedback with explicit control over tier transitions.
+    pub fn report_proxy_outcome_with_disposition(
+        &self,
+        outcome: ProxyOutcome,
+        disposition: ProxyFeedbackDisposition,
+    ) -> Option<ProxyFeedbackResult> {
+        self.http
+            .report_proxy_outcome_with_disposition(outcome, disposition)
+    }
+
+    /// Neutrally consumes exact HTTP proxy feedback when this context is discarded upstream.
+    ///
+    /// Ordinary crawler cleanup reports the final handler outcome automatically. This method is
+    /// intended for composite kinds that inspect a successful HTML response and then continue via
+    /// another execution path.
+    pub fn abandon_proxy_selection(&self) -> Option<ProxyFeedbackResult> {
+        self.http.abandon_proxy_selection()
+    }
+}
+
 impl HasRequest for HtmlContext {
     fn request(&self) -> &Request {
         &self.request
@@ -286,6 +315,13 @@ impl HtmlKind {
     pub fn with_processing_mode(mut self, mode: HtmlProcessingMode) -> Self {
         self.mode = mode;
         self
+    }
+
+    /// Returns the exact session retained for a failed HTTP attempt without consuming its
+    /// observation.
+    #[doc(hidden)]
+    pub fn retained_attempt_session(&self, request: &Request) -> Option<Arc<Session>> {
+        self.http.retained_attempt_session(request)
     }
 }
 
@@ -490,6 +526,7 @@ impl CrawlerKind for HtmlKind {
                 let media_type = content_type.split(';').next().unwrap_or_default().trim();
                 is_xhtml = media_type.eq_ignore_ascii_case("application/xhtml+xml");
                 if !media_type.eq_ignore_ascii_case("text/html") && !is_xhtml {
+                    let _ = http_ctx.abandon_proxy_selection();
                     return Err(CrawlError::non_retryable(
                         HtmlError::UnsupportedContentType { content_type },
                     ));
@@ -532,6 +569,10 @@ impl CrawlerKind for HtmlKind {
 
     fn observe(&self, ctx: &Self::Context) -> AttemptObservation {
         self.http.observe(&ctx.http)
+    }
+
+    fn observe_error(&self, request: &Request, error: &CrawlError) -> AttemptObservation {
+        self.http.observe_error(request, error)
     }
 
     fn after_success<'a>(

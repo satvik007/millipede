@@ -2,9 +2,9 @@
 
 Handlers return `Result<(), CrawlError>`. Without a custom `RetryStrategy`, the variant supplies the
 engine's default retry and session policy. A configured strategy has full authority over
-`RetryDirective::should_retry` for non-critical failures and can override that default, including
-retrying a normally non-retryable error. Critical errors and requests marked `no_retry` do not reach
-the strategy.
+`RetryDirective::should_retry` for legacy non-critical failures. Typed anti-bot failures follow
+their `BlockPolicy` action instead, so one hook cannot silently override the other. Critical errors
+and requests marked `no_retry` do not reach either retry path.
 
 ## The typed error taxonomy
 
@@ -20,10 +20,13 @@ are the defaults when no custom `RetryStrategy` is configured:
 - `MissingRoute { label, method }` reports that no router entry matched both request label and
   HTTP method.
 - `AntiBotDetected { tech, source }` reports a recognized anti-bot or web application firewall
-  response and rotates the session on retry.
+  response and preserves the legacy session-rotation behavior.
+- `Blocked(failure)` carries a typed detection, selected mitigation, and failed-attempt metadata;
+  its retry budget follows `failure.action`.
 
 Constructor helpers keep handler code concise: `CrawlError::retry`, `session`, `force_retry`,
-`non_retryable`, and `critical` wrap any value convertible into `anyhow::Error`.
+`non_retryable`, and `critical` wrap any value convertible into `anyhow::Error`, while
+`CrawlError::blocked` owns a `BlockFailure`.
 
 ```rust
 use millipede::CrawlError;
@@ -95,13 +98,17 @@ bounded by `CrawlerBuilder::max_session_rotations`.
 
 This budget is deliberately separate from `max_request_retries`: a blocked cookie/IP identity can
 be replaced without consuming the transient network retry budget. `Session` and
-`AntiBotDetected` both report `rotates_session()` as true.
+legacy `AntiBotDetected` errors both report `rotates_session()` as true. Typed `Blocked` errors
+follow their selected action instead: only `RotateIdentity` consumes the session-rotation budget.
 
 ## Anti-bot detection
 
-`AntiBotDetector` inspects `AntiBotSignals` and returns an optional `AntiBotTech`.
-`DefaultAntiBotDetector` uses bounded static response markers for Cloudflare, DataDome,
-PerimeterX, Kasada, Imperva, and Akamai; it can also emit `Custom(String)` or `Unknown`.
+`AntiBotDetector` inspects `AntiBotSignals`. Its compatibility method returns an optional
+`AntiBotTech`; `classify` returns a typed `BlockDetection` with a block kind, technology,
+confidence, and bounded evidence. `DefaultAntiBotDetector` recognizes Cloudflare, DataDome,
+PerimeterX, Kasada, Imperva, Akamai, AWS WAF, Sucuri, Wordfence, DDoS-Guard, Arkose Labs, and the
+Vercel security checkpoint. Vendor headers alone do not classify successful CDN responses as
+blocked unless the header is itself an explicit challenge signal.
 
 Enable the default detector with `HttpKindBuilder::detect_anti_bot_default()`, or install an
 `Arc<dyn AntiBotDetector>` with `detect_anti_bot(detector)`. The default detector can be tuned with
@@ -113,8 +120,40 @@ let kind = millipede::HttpKind::builder()
     .build()?;
 ```
 
-A detected challenge becomes `CrawlError::AntiBotDetected { tech, source }`, which is retryable
-and rotates the session.
+A detected challenge is passed to the crawler's `BlockPolicy`. The policy chooses exactly one of
+`Retry`, `RotateProxy`, `RotateIdentity`, `PromoteBrowser`, or `Fail`. The default retries rate
+limits with the same identity, rotates proxy failures, rotates an available identity for other
+detections, and fails when no identity exists rather than spending an ineffective rotation
+budget. Custom policies can inspect `BlockPolicyInput::proxy_selection_available` to distinguish a
+configured direct tier (available is `true`, `proxy_info` is `None`) from an unmanaged request.
+Install a policy on the crawler builder; a promotion action is consumed by `SmartKind`, while it is
+terminal for a crawler without a browser path:
+
+```rust
+use millipede::{BlockAction, FixedBlockPolicy, HttpKind, ProxyConfiguration};
+
+let kind = HttpKind::builder()
+    .proxy(ProxyConfiguration::round_robin([
+        "http://proxy-a.example:8000".parse()?,
+        "http://proxy-b.example:8000".parse()?,
+    ]))
+    .detect_anti_bot_default()
+    .build()?;
+
+let crawler = millipede::Crawler::builder(kind)
+    .block_policy(FixedBlockPolicy::new(BlockAction::RotateProxy))
+    // storage_client and request_handler omitted
+    # ;
+```
+
+`CrawlError::Blocked` owns a `BlockFailure` containing the decision plus status, exact attempt
+session, proxy, response-size, `Retry-After`, and execution-path metadata. Legacy
+`AntiBotDetected` remains available for custom kinds, but built-in HTTP and browser kinds use the
+typed path. `RotateProxy` requires a configured exact proxy selection (a configured direct tier
+also counts); without one, the typed failure is terminal rather than retrying the same unmanaged
+route. If an exact decision reaches a terminal `MarkExhausted` route, the kind marks that
+mitigation exhausted so the same typed failure reaches the failed-request handler without a
+generic follow-up attempt masking its metadata.
 
 ## Error snapshots
 

@@ -17,8 +17,8 @@ all-features = true
 workspace = true
 
 [dependencies]
-millipede-core = { path = "../millipede-core", version = "0.1.0" }
-millipede-http = { path = "../millipede-http", version = "0.1.0" }
+millipede-core = { path = "../millipede-core", version = "0.2.0" }
+millipede-http = { path = "../millipede-http", version = "0.2.0" }
 scraper = { workspace = true }
 lol_html = { workspace = true }
 htmlize = { workspace = true }

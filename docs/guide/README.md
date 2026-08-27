@@ -27,7 +27,7 @@ Read the chapters in this order when learning the library:
 5. [Autoscaler](./autoscaler.md) — tune fixed concurrency, AIMD, load signals, rate limits, and
    per-domain politeness.
 6. [Fingerprinting](./fingerprinting.md) — enable deterministic browser-like HTTP headers and
-   browser-context consistency while understanding the v0.1 limits.
+   coherent session-scoped browser inputs while understanding the v0.2 limits.
 7. [Crawlee storage migration](./crawlee-storage-migration.md) — open a Crawlee-compatible
    `./storage` directory safely with the file-system backend.
 8. [Migrating from Crawlee](./migrating-from-crawlee.md) — translate common Crawlee routing,

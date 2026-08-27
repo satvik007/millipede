@@ -8,6 +8,7 @@ use std::{
 
 use futures_util::future::BoxFuture;
 use millipede_core::{
+    antibot::{AntiBotDetector, BlockAction, DefaultAntiBotDetector},
     crawler::{
         AttemptObservation, Crawler, CrawlerEnv, CrawlerHandle, CrawlerKind, RequestEnv,
         RequestOutcome,
@@ -16,6 +17,7 @@ use millipede_core::{
     errors::CrawlError,
     events::CrawlerEvent,
     http_client::HttpClientError,
+    proxy::{ProxyFeedbackDisposition, ProxyOutcome},
     request::Request,
     router::HasRequest,
     session::{SessionPool, SessionPoolOptions},
@@ -31,6 +33,9 @@ use crate::{
 };
 
 /// A context produced by either the HTTP/HTML or browser execution path.
+// Both variants own callback state. Boxing one would add an allocation to every
+// smart-crawler callback and make the public matching API less ergonomic.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 #[non_exhaustive]
 pub enum SmartContext {
@@ -194,6 +199,18 @@ impl<P: BrowserProvider> SmartKindBuilder<P> {
         self
     }
 
+    /// Installs one typed anti-bot detector on both HTTP and browser execution paths.
+    pub fn detect_anti_bot(mut self, detector: Arc<dyn AntiBotDetector>) -> Self {
+        self.html = self.html.detect_anti_bot(Arc::clone(&detector));
+        self.browser = self.browser.detect_anti_bot(detector);
+        self
+    }
+
+    /// Opts both execution paths into the default typed anti-bot detector.
+    pub fn detect_anti_bot_default(self) -> Self {
+        self.detect_anti_bot(Arc::new(DefaultAntiBotDetector::new()))
+    }
+
     /// Replaces HTTP error statuses that trigger browser promotion.
     pub fn promote_status_codes(mut self, codes: impl IntoIterator<Item = u16>) -> Self {
         self.promote_status_codes = codes.into_iter().collect();
@@ -308,14 +325,22 @@ impl<P: BrowserProvider> CrawlerKind for SmartKind<P> {
                 false
             };
             if sticky_promoted {
-                // Sticky and error-path promotions intentionally use a fresh
-                // session (`execute` re-checks out): there is no successful HTTP
-                // attempt whose session state is worth carrying over. Only the
-                // success-path promotion below reuses the HTTP attempt's session.
-                return self.browser.execute(env).await.map(SmartContext::Browser);
+                // A sticky host starts browser-first, so BrowserKind performs normal checkout.
+                // Promotions following an HTTP attempt below preserve its identity: successful
+                // contexts and typed block failures carry the exact Session Arc, while legacy
+                // status-only errors can fall back to looking up the observed session ID.
+                return self
+                    .browser
+                    .execute(env.with_browser_promotion_available(false))
+                    .await
+                    .map(SmartContext::Browser);
             }
 
-            match self.html.execute(env.duplicate()).await {
+            match self
+                .html
+                .execute(env.duplicate().with_browser_promotion_available(true))
+                .await
+            {
                 Ok(html_ctx) => {
                     let snapshot = HttpAttemptSnapshot::new(
                         &html_ctx.request,
@@ -328,8 +353,25 @@ impl<P: BrowserProvider> CrawlerKind for SmartKind<P> {
                     if let Some(reason) = self.detector.should_promote(&snapshot) {
                         tracing::info!(%reason, url = %env.request.url, "promoting request to browser");
                         self.record_promoted_host(host);
+                        let _ = self.html.observe(&html_ctx);
+                        let _ = match &reason {
+                            PromotionReason::KnownAntiBot(_) => html_ctx
+                                .report_proxy_outcome_with_disposition(
+                                    ProxyOutcome::Blocked,
+                                    ProxyFeedbackDisposition::RecordOnly,
+                                ),
+                            PromotionReason::EmptyBodyLikelyJs
+                            | PromotionReason::SelectorMissing { .. }
+                            | PromotionReason::StatusPromoted { .. } => {
+                                html_ctx.report_proxy_outcome(ProxyOutcome::Success)
+                            }
+                            PromotionReason::Custom(_) => html_ctx.abandon_proxy_selection(),
+                        };
                         self.browser
-                            .execute_with_session(env, html_ctx.session.clone())
+                            .execute_with_session(
+                                env.with_browser_promotion_available(false),
+                                html_ctx.session.clone(),
+                            )
                             .await
                             .map(SmartContext::Browser)
                     } else {
@@ -337,17 +379,81 @@ impl<P: BrowserProvider> CrawlerKind for SmartKind<P> {
                     }
                 }
                 Err(error) => {
+                    let policy_promoted = error.block_failure().is_some_and(|failure| {
+                        matches!(failure.action, BlockAction::PromoteBrowser)
+                    });
                     let promoted_status = error
-                        .http_status()
-                        .filter(|status| self.promote_status_codes.contains(&status.as_u16()));
-                    if let Some(status) = promoted_status {
-                        let reason = PromotionReason::StatusPromoted {
-                            status: status.as_u16(),
+                        .block_failure()
+                        .is_none()
+                        .then(|| {
+                            error.http_status().filter(|status| {
+                                self.promote_status_codes.contains(&status.as_u16())
+                            })
+                        })
+                        .flatten();
+                    if policy_promoted || promoted_status.is_some() {
+                        let reason = if policy_promoted {
+                            error
+                                .block_failure()
+                                .map(|failure| {
+                                    PromotionReason::Custom(format!(
+                                        "block policy promoted {:?}",
+                                        failure.detection.kind
+                                    ))
+                                })
+                                .expect("policy promotion has block metadata")
+                        } else {
+                            PromotionReason::StatusPromoted {
+                                status: promoted_status
+                                    .expect("status promotion checked above")
+                                    .as_u16(),
+                            }
                         };
                         tracing::info!(%reason, url = %env.request.url, "promoting request to browser");
                         self.record_promoted_host(host);
-                        self.browser.execute(env).await.map(SmartContext::Browser)
+                        let observation = self.html.observe_error(&env.request, &error);
+                        let retained_session = error
+                            .block_failure()
+                            .and_then(|failure| failure.session().cloned())
+                            .or_else(|| observation.retained_session().cloned());
+                        let session = if retained_session.is_some() {
+                            retained_session
+                        } else {
+                            let session_id = error
+                                .block_failure()
+                                .and_then(|failure| failure.session_id.as_ref())
+                                .or(observation.session_id.as_ref());
+                            match (&self.sessions, session_id) {
+                                (Some(pool), Some(session_id)) => {
+                                    Some(pool.session(Some(session_id)).await)
+                                }
+                                _ => None,
+                            }
+                        };
+                        let promoted = self
+                            .browser
+                            .execute_with_session(
+                                env.with_browser_promotion_available(false),
+                                session.clone(),
+                            )
+                            .await;
+                        if let Err(browser_error) = promoted {
+                            if error.rotates_session() {
+                                if let Some(session) = session {
+                                    session.retire().await;
+                                }
+                                return Err(error);
+                            }
+                            return Err(browser_error);
+                        }
+                        promoted.map(SmartContext::Browser)
                     } else {
+                        if error.rotates_session() {
+                            if let Some(session) = self.html.retained_attempt_session(&env.request)
+                            {
+                                session.retire().await;
+                            }
+                        }
                         Err(error)
                     }
                 }
@@ -360,6 +466,17 @@ impl<P: BrowserProvider> CrawlerKind for SmartKind<P> {
             SmartContext::Http(ctx) => self.html.observe(ctx),
             SmartContext::Browser(ctx) => self.browser.observe(ctx),
         }
+    }
+
+    fn observe_error(&self, request: &Request, error: &CrawlError) -> AttemptObservation {
+        let mut observation = self.html.observe_error(request, error);
+        let browser = self.browser.observe_error(request, error);
+        observation.status = observation.status.or(browser.status);
+        observation.loaded_url = observation.loaded_url.or(browser.loaded_url);
+        observation.session_id = observation.session_id.or(browser.session_id);
+        observation.proxy_info = observation.proxy_info.or(browser.proxy_info);
+        observation.response_bytes = observation.response_bytes.or(browser.response_bytes);
+        observation
     }
 
     fn after_success<'a>(

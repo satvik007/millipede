@@ -14,6 +14,7 @@ categories = ["web-programming"]
 all-features = true
 
 [dependencies]
+millipede-core = { path = "../millipede-core", version = "0.2.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

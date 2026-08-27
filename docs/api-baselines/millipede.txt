@@ -17,6 +17,14 @@ pub use millipede::BasicContext
 pub use millipede::BasicCrawler
 pub use millipede::BasicKind
 pub use millipede::BatchAddHandle
+pub use millipede::BlockAction
+pub use millipede::BlockDetection
+pub use millipede::BlockEvidence
+pub use millipede::BlockExecution
+pub use millipede::BlockFailure
+pub use millipede::BlockKind
+pub use millipede::BlockPolicy
+pub use millipede::BlockPolicyInput
 pub use millipede::BrowserContext
 pub use millipede::BrowserCrawler
 pub use millipede::BrowserError
@@ -31,9 +39,11 @@ pub use millipede::BrowserPostHookCtx
 pub use millipede::BrowserPostNavigationHook
 pub use millipede::BrowserPreHookCtx
 pub use millipede::BrowserPreNavigationHook
+pub use millipede::BrowserProfileInputs
 pub use millipede::BrowserPromotionDetector
 pub use millipede::BrowserProvider
 pub use millipede::BrowserResponse
+pub use millipede::BrowserViewport
 pub use millipede::ChromiumBrowser
 pub use millipede::ChromiumLaunchOptions
 pub use millipede::ChromiumPage
@@ -41,6 +51,7 @@ pub use millipede::ChromiumoxideProvider
 pub use millipede::ClientLoadSignal
 pub use millipede::ClientLoadSignalHandle
 pub use millipede::CoalescingClient
+pub use millipede::CompositeAntiBotDetector
 pub use millipede::ConfigError
 pub use millipede::Configuration
 pub use millipede::ConfigurationBuilder
@@ -62,7 +73,9 @@ pub use millipede::Dataset
 pub use millipede::DatasetExt
 pub use millipede::DatasetInfo
 pub use millipede::DefaultAntiBotDetector
+pub use millipede::DefaultBlockPolicy
 pub use millipede::DefaultPromotionDetector
+pub use millipede::DetectionConfidence
 pub use millipede::DomainRoundRobin
 pub use millipede::EnqueueLinker
 pub use millipede::EnqueueLinksOptions
@@ -76,6 +89,7 @@ pub use millipede::ExtractedLink
 pub use millipede::FailedRequestContext
 pub use millipede::FailedRequestHandler
 pub use millipede::FinalStatistics
+pub use millipede::FixedBlockPolicy
 pub use millipede::FsDataset
 pub use millipede::FsKeyValueStore
 pub use millipede::FsRequestQueue
@@ -108,6 +122,7 @@ pub use millipede::HttpPreNavigationHook
 pub use millipede::HttpRequest
 pub use millipede::HttpResponse
 pub use millipede::HttpStatusError
+pub use millipede::IdentityProfile
 pub use millipede::IntoStartRequest
 pub use millipede::IntoStartRequests
 pub use millipede::IntoUrl
@@ -126,6 +141,7 @@ pub use millipede::ListOptions
 pub use millipede::LoadSignal
 pub use millipede::LoadSnapshot
 pub use millipede::LogLevel
+pub use millipede::MAX_BLOCK_EVIDENCE
 pub use millipede::MemoryDataset
 pub use millipede::MemoryKeyValueStore
 pub use millipede::MemoryLoadSignal
@@ -148,11 +164,18 @@ pub use millipede::ProcessedRequest
 pub use millipede::PromotionReason
 pub use millipede::ProxyBuckets
 pub use millipede::ProxyConfiguration
+pub use millipede::ProxyExhaustionPolicy
+pub use millipede::ProxyFeedbackDisposition
+pub use millipede::ProxyFeedbackResult
+pub use millipede::ProxyFeedbackToken
 pub use millipede::ProxyInfo
 pub use millipede::ProxyKind
+pub use millipede::ProxyOutcome
 pub use millipede::ProxyResolveContext
 pub use millipede::ProxyResolver
 pub use millipede::ProxyRouteContext
+pub use millipede::ProxySelection
+pub use millipede::ProxySelectionOptions
 pub use millipede::ProxyStrategy
 pub use millipede::QueueOpInfo
 pub use millipede::RateLimitReportingClient
@@ -187,6 +210,7 @@ pub use millipede::ScreenshotOptions
 pub use millipede::Session
 pub use millipede::SessionConfig
 pub use millipede::SessionId
+pub use millipede::SessionIdentity
 pub use millipede::SessionPool
 pub use millipede::SessionPoolOptions
 pub use millipede::SessionRetryAction
@@ -213,6 +237,7 @@ pub use millipede::StreamingResponse
 pub use millipede::SynchronizedHtml
 pub use millipede::SystemStatus
 pub use millipede::SystemStatusOptions
+pub use millipede::TieredProxyOptions
 pub use millipede::TokioRuntimeLoadSignal
 pub use millipede::TokioRuntimeLoadSignalOptions
 pub use millipede::TransformResult

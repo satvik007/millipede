@@ -1,8 +1,13 @@
 pub mod millipede_fingerprint
+pub use millipede_fingerprint::SessionId
+pub use millipede_fingerprint::SessionIdentity
 pub mod millipede_fingerprint::prelude
+pub use millipede_fingerprint::prelude::SessionId
+pub use millipede_fingerprint::prelude::SessionIdentity
 pub struct millipede_fingerprint::prelude::BrowserFingerprintGenerator
 impl millipede_fingerprint::BrowserFingerprintGenerator
 pub fn millipede_fingerprint::BrowserFingerprintGenerator::generate(&self, &str) -> millipede_fingerprint::HeaderProfile
+pub fn millipede_fingerprint::BrowserFingerprintGenerator::generate_for_identity(&self, &millipede_core::session::SessionIdentity) -> millipede_fingerprint::IdentityProfile
 pub fn millipede_fingerprint::BrowserFingerprintGenerator::new() -> Self
 impl core::clone::Clone for millipede_fingerprint::BrowserFingerprintGenerator
 pub fn millipede_fingerprint::BrowserFingerprintGenerator::clone(&self) -> millipede_fingerprint::BrowserFingerprintGenerator
@@ -17,10 +22,60 @@ impl core::marker::Unpin for millipede_fingerprint::BrowserFingerprintGenerator
 impl core::marker::UnsafeUnpin for millipede_fingerprint::BrowserFingerprintGenerator
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::BrowserFingerprintGenerator
 impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::BrowserFingerprintGenerator
+pub struct millipede_fingerprint::prelude::BrowserProfileInputs
+pub millipede_fingerprint::prelude::BrowserProfileInputs::locale: alloc::string::String
+pub millipede_fingerprint::prelude::BrowserProfileInputs::mobile: bool
+pub millipede_fingerprint::prelude::BrowserProfileInputs::platform: alloc::string::String
+pub millipede_fingerprint::prelude::BrowserProfileInputs::timezone: alloc::string::String
+pub millipede_fingerprint::prelude::BrowserProfileInputs::user_agent: alloc::string::String
+pub millipede_fingerprint::prelude::BrowserProfileInputs::viewport: millipede_fingerprint::BrowserViewport
+impl core::clone::Clone for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::clone(&self) -> millipede_fingerprint::BrowserProfileInputs
+impl core::cmp::Eq for millipede_fingerprint::BrowserProfileInputs
+impl core::cmp::PartialEq for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::eq(&self, &millipede_fingerprint::BrowserProfileInputs) -> bool
+impl core::fmt::Debug for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_fingerprint::BrowserProfileInputs
+impl serde_core::ser::Serialize for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for millipede_fingerprint::BrowserProfileInputs
+impl core::marker::Send for millipede_fingerprint::BrowserProfileInputs
+impl core::marker::Sync for millipede_fingerprint::BrowserProfileInputs
+impl core::marker::Unpin for millipede_fingerprint::BrowserProfileInputs
+impl core::marker::UnsafeUnpin for millipede_fingerprint::BrowserProfileInputs
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::BrowserProfileInputs
+impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::BrowserProfileInputs
+pub struct millipede_fingerprint::prelude::BrowserViewport
+pub millipede_fingerprint::prelude::BrowserViewport::height: u32
+pub millipede_fingerprint::prelude::BrowserViewport::width: u32
+impl core::clone::Clone for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::clone(&self) -> millipede_fingerprint::BrowserViewport
+impl core::cmp::Eq for millipede_fingerprint::BrowserViewport
+impl core::cmp::PartialEq for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::eq(&self, &millipede_fingerprint::BrowserViewport) -> bool
+impl core::fmt::Debug for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_fingerprint::BrowserViewport
+impl core::marker::StructuralPartialEq for millipede_fingerprint::BrowserViewport
+impl serde_core::ser::Serialize for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for millipede_fingerprint::BrowserViewport
+impl core::marker::Send for millipede_fingerprint::BrowserViewport
+impl core::marker::Sync for millipede_fingerprint::BrowserViewport
+impl core::marker::Unpin for millipede_fingerprint::BrowserViewport
+impl core::marker::UnsafeUnpin for millipede_fingerprint::BrowserViewport
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::BrowserViewport
+impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::BrowserViewport
 pub struct millipede_fingerprint::prelude::HeaderGenerator
 impl millipede_fingerprint::HeaderGenerator
 pub fn millipede_fingerprint::HeaderGenerator::from_profiles(alloc::vec::Vec<millipede_fingerprint::HeaderProfile>) -> Self
 pub fn millipede_fingerprint::HeaderGenerator::generate(&self, &str) -> millipede_fingerprint::HeaderProfile
+pub fn millipede_fingerprint::HeaderGenerator::generate_for_identity(&self, &millipede_core::session::SessionIdentity) -> millipede_fingerprint::HeaderProfile
 pub fn millipede_fingerprint::HeaderGenerator::new() -> Self
 impl core::clone::Clone for millipede_fingerprint::HeaderGenerator
 pub fn millipede_fingerprint::HeaderGenerator::clone(&self) -> millipede_fingerprint::HeaderGenerator
@@ -57,9 +112,33 @@ impl core::marker::Unpin for millipede_fingerprint::HeaderProfile
 impl core::marker::UnsafeUnpin for millipede_fingerprint::HeaderProfile
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::HeaderProfile
 impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::HeaderProfile
+pub struct millipede_fingerprint::prelude::IdentityProfile
+pub millipede_fingerprint::prelude::IdentityProfile::browser: millipede_fingerprint::BrowserProfileInputs
+pub millipede_fingerprint::prelude::IdentityProfile::header_profile: millipede_fingerprint::HeaderProfile
+pub millipede_fingerprint::prelude::IdentityProfile::transport_profile_key: alloc::string::String
+impl core::clone::Clone for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::clone(&self) -> millipede_fingerprint::IdentityProfile
+impl core::cmp::Eq for millipede_fingerprint::IdentityProfile
+impl core::cmp::PartialEq for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::eq(&self, &millipede_fingerprint::IdentityProfile) -> bool
+impl core::fmt::Debug for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_fingerprint::IdentityProfile
+impl serde_core::ser::Serialize for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for millipede_fingerprint::IdentityProfile
+impl core::marker::Send for millipede_fingerprint::IdentityProfile
+impl core::marker::Sync for millipede_fingerprint::IdentityProfile
+impl core::marker::Unpin for millipede_fingerprint::IdentityProfile
+impl core::marker::UnsafeUnpin for millipede_fingerprint::IdentityProfile
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::IdentityProfile
+impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::IdentityProfile
 pub struct millipede_fingerprint::BrowserFingerprintGenerator
 impl millipede_fingerprint::BrowserFingerprintGenerator
 pub fn millipede_fingerprint::BrowserFingerprintGenerator::generate(&self, &str) -> millipede_fingerprint::HeaderProfile
+pub fn millipede_fingerprint::BrowserFingerprintGenerator::generate_for_identity(&self, &millipede_core::session::SessionIdentity) -> millipede_fingerprint::IdentityProfile
 pub fn millipede_fingerprint::BrowserFingerprintGenerator::new() -> Self
 impl core::clone::Clone for millipede_fingerprint::BrowserFingerprintGenerator
 pub fn millipede_fingerprint::BrowserFingerprintGenerator::clone(&self) -> millipede_fingerprint::BrowserFingerprintGenerator
@@ -74,10 +153,60 @@ impl core::marker::Unpin for millipede_fingerprint::BrowserFingerprintGenerator
 impl core::marker::UnsafeUnpin for millipede_fingerprint::BrowserFingerprintGenerator
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::BrowserFingerprintGenerator
 impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::BrowserFingerprintGenerator
+pub struct millipede_fingerprint::BrowserProfileInputs
+pub millipede_fingerprint::BrowserProfileInputs::locale: alloc::string::String
+pub millipede_fingerprint::BrowserProfileInputs::mobile: bool
+pub millipede_fingerprint::BrowserProfileInputs::platform: alloc::string::String
+pub millipede_fingerprint::BrowserProfileInputs::timezone: alloc::string::String
+pub millipede_fingerprint::BrowserProfileInputs::user_agent: alloc::string::String
+pub millipede_fingerprint::BrowserProfileInputs::viewport: millipede_fingerprint::BrowserViewport
+impl core::clone::Clone for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::clone(&self) -> millipede_fingerprint::BrowserProfileInputs
+impl core::cmp::Eq for millipede_fingerprint::BrowserProfileInputs
+impl core::cmp::PartialEq for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::eq(&self, &millipede_fingerprint::BrowserProfileInputs) -> bool
+impl core::fmt::Debug for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_fingerprint::BrowserProfileInputs
+impl serde_core::ser::Serialize for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for millipede_fingerprint::BrowserProfileInputs
+pub fn millipede_fingerprint::BrowserProfileInputs::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for millipede_fingerprint::BrowserProfileInputs
+impl core::marker::Send for millipede_fingerprint::BrowserProfileInputs
+impl core::marker::Sync for millipede_fingerprint::BrowserProfileInputs
+impl core::marker::Unpin for millipede_fingerprint::BrowserProfileInputs
+impl core::marker::UnsafeUnpin for millipede_fingerprint::BrowserProfileInputs
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::BrowserProfileInputs
+impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::BrowserProfileInputs
+pub struct millipede_fingerprint::BrowserViewport
+pub millipede_fingerprint::BrowserViewport::height: u32
+pub millipede_fingerprint::BrowserViewport::width: u32
+impl core::clone::Clone for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::clone(&self) -> millipede_fingerprint::BrowserViewport
+impl core::cmp::Eq for millipede_fingerprint::BrowserViewport
+impl core::cmp::PartialEq for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::eq(&self, &millipede_fingerprint::BrowserViewport) -> bool
+impl core::fmt::Debug for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_fingerprint::BrowserViewport
+impl core::marker::StructuralPartialEq for millipede_fingerprint::BrowserViewport
+impl serde_core::ser::Serialize for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for millipede_fingerprint::BrowserViewport
+pub fn millipede_fingerprint::BrowserViewport::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for millipede_fingerprint::BrowserViewport
+impl core::marker::Send for millipede_fingerprint::BrowserViewport
+impl core::marker::Sync for millipede_fingerprint::BrowserViewport
+impl core::marker::Unpin for millipede_fingerprint::BrowserViewport
+impl core::marker::UnsafeUnpin for millipede_fingerprint::BrowserViewport
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::BrowserViewport
+impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::BrowserViewport
 pub struct millipede_fingerprint::HeaderGenerator
 impl millipede_fingerprint::HeaderGenerator
 pub fn millipede_fingerprint::HeaderGenerator::from_profiles(alloc::vec::Vec<millipede_fingerprint::HeaderProfile>) -> Self
 pub fn millipede_fingerprint::HeaderGenerator::generate(&self, &str) -> millipede_fingerprint::HeaderProfile
+pub fn millipede_fingerprint::HeaderGenerator::generate_for_identity(&self, &millipede_core::session::SessionIdentity) -> millipede_fingerprint::HeaderProfile
 pub fn millipede_fingerprint::HeaderGenerator::new() -> Self
 impl core::clone::Clone for millipede_fingerprint::HeaderGenerator
 pub fn millipede_fingerprint::HeaderGenerator::clone(&self) -> millipede_fingerprint::HeaderGenerator
@@ -114,3 +243,26 @@ impl core::marker::Unpin for millipede_fingerprint::HeaderProfile
 impl core::marker::UnsafeUnpin for millipede_fingerprint::HeaderProfile
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::HeaderProfile
 impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::HeaderProfile
+pub struct millipede_fingerprint::IdentityProfile
+pub millipede_fingerprint::IdentityProfile::browser: millipede_fingerprint::BrowserProfileInputs
+pub millipede_fingerprint::IdentityProfile::header_profile: millipede_fingerprint::HeaderProfile
+pub millipede_fingerprint::IdentityProfile::transport_profile_key: alloc::string::String
+impl core::clone::Clone for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::clone(&self) -> millipede_fingerprint::IdentityProfile
+impl core::cmp::Eq for millipede_fingerprint::IdentityProfile
+impl core::cmp::PartialEq for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::eq(&self, &millipede_fingerprint::IdentityProfile) -> bool
+impl core::fmt::Debug for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_fingerprint::IdentityProfile
+impl serde_core::ser::Serialize for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for millipede_fingerprint::IdentityProfile
+pub fn millipede_fingerprint::IdentityProfile::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for millipede_fingerprint::IdentityProfile
+impl core::marker::Send for millipede_fingerprint::IdentityProfile
+impl core::marker::Sync for millipede_fingerprint::IdentityProfile
+impl core::marker::Unpin for millipede_fingerprint::IdentityProfile
+impl core::marker::UnsafeUnpin for millipede_fingerprint::IdentityProfile
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_fingerprint::IdentityProfile
+impl core::panic::unwind_safe::UnwindSafe for millipede_fingerprint::IdentityProfile

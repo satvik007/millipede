@@ -1,6 +1,7 @@
 //! Browser-backed crawler kind and handler context.
 
 use std::{
+    collections::HashMap,
     fmt,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
@@ -9,16 +10,22 @@ use std::{
 use anyhow::anyhow;
 use futures_util::future::BoxFuture;
 use millipede_core::{
+    antibot::{
+        AntiBotDetector, AntiBotSignals, BlockAction, BlockDetection, BlockEvidence,
+        BlockExecution, BlockKind, BlockPolicyInput, DefaultAntiBotDetector, DetectionConfidence,
+    },
     crawler::{
         AttemptObservation, Crawler, CrawlerEnv, CrawlerHandle, CrawlerKind, RequestEnv,
         RequestOutcome,
     },
     enqueue::EnqueueLinker,
-    errors::CrawlError,
+    errors::{AntiBotTech, BlockFailure, CrawlError},
     events::CrawlerEvent,
-    http_client::{HttpClient, HttpClientError, HttpStatusError},
+    http_client::{HttpClient, HttpClientError, HttpStatusError, parse_retry_after_now},
     link_extraction::{ExtractedLink, LinkExtractor},
-    proxy::{ProxyConfiguration, ProxyInfo},
+    proxy::{
+        ProxyConfiguration, ProxyFeedbackDisposition, ProxyFeedbackResult, ProxyInfo, ProxyOutcome,
+    },
     request::Request,
     router::HasRequest,
     session::{Session, SessionPool, SessionPoolOptions},
@@ -31,8 +38,55 @@ use crate::{
     BrowserResponse, GotoOptions, PageHandle, PageOptions, WaitUntil,
 };
 
+const PROXY_ERROR_EVIDENCE_MAX_CHARS: usize = 512;
+
+fn proxy_error_evidence(error: &BrowserError) -> String {
+    error
+        .to_string()
+        .chars()
+        .take(PROXY_ERROR_EVIDENCE_MAX_CHARS)
+        .collect()
+}
+
 struct BrowserLinkExtractor {
     page: PageHandle,
+}
+
+fn report_policy_proxy_outcome(
+    page: &PageHandle,
+    outcome: ProxyOutcome,
+    action: &BlockAction,
+) -> Option<ProxyFeedbackResult> {
+    let disposition = if matches!(action, BlockAction::RotateProxy) {
+        ProxyFeedbackDisposition::ApplyTransition
+    } else {
+        ProxyFeedbackDisposition::RecordOnly
+    };
+    page.report_proxy_outcome_with_disposition(outcome, disposition)
+}
+
+fn proxy_rotation_mitigation_unavailable(
+    action: &BlockAction,
+    result: Option<ProxyFeedbackResult>,
+) -> bool {
+    matches!(action, BlockAction::RotateProxy)
+        && matches!(result, None | Some(ProxyFeedbackResult::Unavailable { .. }))
+}
+
+fn enrich_hook_block_failure(
+    error: &mut CrawlError,
+    session: Option<&Arc<Session>>,
+    proxy_info: Option<&ProxyInfo>,
+) {
+    let CrawlError::Blocked(failure) = error else {
+        return;
+    };
+    if failure.session_id.is_none() {
+        failure.session_id = session.map(|session| session.id().clone());
+    }
+    if failure.proxy_info.is_none() {
+        failure.proxy_info = proxy_info.cloned();
+    }
 }
 
 #[async_trait::async_trait]
@@ -73,8 +127,9 @@ pub struct BrowserContext {
     pub session: Option<Arc<Session>>,
     /// Proxy owned by the browser containing this page.
     ///
-    /// Browser proxies are applied at browser launch, not per navigation. Consequently this is
-    /// the owning browser's proxy and per-request proxy rotation is not possible for browser kinds.
+    /// Browser proxies are applied at browser launch, not per navigation. This is therefore the
+    /// owning browser's exact proxy. An explicit retry rotation makes the pool select a new proxy
+    /// affinity and recycle or launch a compatible browser before the next navigation.
     pub proxy_info: Option<ProxyInfo>,
     /// DOM-aware URL enqueue helper linked to the running crawler.
     pub enqueue: EnqueueLinker,
@@ -135,6 +190,8 @@ pub struct BrowserKind<P: BrowserProvider> {
     snapshot_errors: bool,
     storage: OnceLock<StorageHandle>,
     persist_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    detect_anti_bot: Option<Arc<dyn AntiBotDetector>>,
+    failed_observations: Mutex<HashMap<String, AttemptObservation>>,
 }
 
 impl<P: BrowserProvider> BrowserKind<P> {
@@ -156,25 +213,49 @@ impl<P: BrowserProvider> BrowserKind<P> {
         }
     }
 
+    fn remember_attempt(&self, request: &Request, observation: AttemptObservation) {
+        self.failed_observations
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(request.unique_key.clone(), observation);
+    }
+
+    fn take_attempt(&self, request: &Request) -> AttemptObservation {
+        self.failed_observations
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&request.unique_key)
+            .unwrap_or_default()
+    }
+
     async fn classify_status(
         &self,
         status: http::StatusCode,
+        retry_after: Option<Duration>,
         session: Option<&Arc<Session>>,
     ) -> Result<(), CrawlError> {
+        let status_error = || {
+            let error = HttpStatusError::new(status);
+            match retry_after {
+                Some(retry_after) => error.with_retry_after(retry_after),
+                None => error,
+            }
+        };
         let code = status.as_u16();
         if self.session_status_codes.contains(&code) {
             if let Some(session) = session {
-                session.mark_bad().await;
+                session.retire().await;
+                return Err(CrawlError::session(status_error()));
             }
-            return Err(CrawlError::session(HttpStatusError::new(status)));
+            return Err(CrawlError::non_retryable(status_error()));
         }
         if self.retry_status_codes.contains(&code)
             || (self.retry_server_errors && status.is_server_error())
         {
-            return Err(CrawlError::retry(HttpStatusError::new(status)));
+            return Err(CrawlError::retry(status_error()));
         }
         if !status.is_success() && !status.is_redirection() {
-            return Err(CrawlError::non_retryable(HttpStatusError::new(status)));
+            return Err(CrawlError::non_retryable(status_error()));
         }
         if let Some(session) = session {
             session.mark_good().await;
@@ -182,12 +263,22 @@ impl<P: BrowserProvider> BrowserKind<P> {
         Ok(())
     }
 
+    fn is_factual_block_status(&self, status: http::StatusCode) -> bool {
+        let code = status.as_u16();
+        self.session_status_codes.contains(&code) || matches!(code, 401 | 403 | 429)
+    }
+
     pub(crate) async fn execute_with_session(
         &self,
         env: RequestEnv<'_>,
         session: Option<Arc<Session>>,
     ) -> Result<BrowserContext, CrawlError> {
-        let mut page_opts = PageOptions::new();
+        let mut attempt_observation = AttemptObservation::default();
+        attempt_observation.session_id = session.as_ref().map(|session| session.id().clone());
+        self.remember_attempt(&env.request, attempt_observation.clone());
+        let mut page_opts = PageOptions::new()
+            .with_request(Arc::clone(&env.request))
+            .with_proxy_rotation(env.overrides.proxy_rotation);
         if let Some(session) = &session {
             page_opts = page_opts.with_session(Arc::clone(session));
         }
@@ -196,6 +287,8 @@ impl<P: BrowserProvider> BrowserKind<P> {
             .new_page(page_opts)
             .await
             .map_err(BrowserError::classify)?;
+        attempt_observation.proxy_info = page.proxy_info().cloned();
+        self.remember_attempt(&env.request, attempt_observation.clone());
         for hook in &self.pre_hooks {
             let context = BrowserPreHookCtx {
                 request: &env.request,
@@ -203,7 +296,22 @@ impl<P: BrowserProvider> BrowserKind<P> {
                 session: session.as_deref(),
                 proxy: page.proxy_info(),
             };
-            if let Err(error) = hook(context).await {
+            if let Err(mut error) = hook(context).await {
+                enrich_hook_block_failure(&mut error, session.as_ref(), page.proxy_info());
+                if let Some(failure) = error.block_failure() {
+                    let feedback =
+                        report_policy_proxy_outcome(&page, ProxyOutcome::Blocked, &failure.action);
+                    if proxy_rotation_mitigation_unavailable(&failure.action, feedback) {
+                        failure.mark_mitigation_exhausted();
+                    }
+                    if matches!(failure.action, BlockAction::RotateIdentity) {
+                        if let Some(session) = &session {
+                            session.retire().await;
+                        }
+                    }
+                } else {
+                    let _ = page.report_proxy_outcome(ProxyOutcome::Abandoned);
+                }
                 self.close_after_error(&page, "pre-navigation hook error")
                     .await;
                 return Err(error);
@@ -212,12 +320,150 @@ impl<P: BrowserProvider> BrowserKind<P> {
         let response = match page.goto(&env.request.url, self.goto.clone()).await {
             Ok(response) => response,
             Err(error) => {
+                let proxy_plausible = matches!(
+                    &error,
+                    BrowserError::Navigation { .. } | BrowserError::NavigationTimeout { .. }
+                );
+                if page.has_proxy_selection() && proxy_plausible {
+                    let detection =
+                        BlockDetection::new(BlockKind::ProxyFailure, Some(AntiBotTech::Unknown))
+                            .with_confidence(DetectionConfidence::Strong)
+                            .with_evidence(BlockEvidence::Custom(proxy_error_evidence(&error)));
+                    let mut policy_input =
+                        BlockPolicyInput::new(&env.request, &detection, BlockExecution::Browser)
+                            .with_proxy_selection_available(page.has_proxy_selection())
+                            .with_browser_available(false);
+                    if let Some(proxy_info) = page.proxy_info() {
+                        policy_input = policy_input.with_proxy_info(proxy_info);
+                    }
+                    if let Some(session) = &session {
+                        policy_input = policy_input.with_session_id(session.id());
+                    }
+                    let action = env.block_policy.decide(&policy_input);
+                    if matches!(action, BlockAction::RotateIdentity) {
+                        if let Some(session) = &session {
+                            session.retire().await;
+                        }
+                    }
+                    let mut failure = BlockFailure::new(detection, action, BlockExecution::Browser);
+                    if let Some(proxy_info) = page.proxy_info() {
+                        failure = failure.with_proxy_info(proxy_info.clone());
+                    }
+                    if let Some(session) = &session {
+                        failure = failure.with_session(Arc::clone(session));
+                    }
+                    let feedback = report_policy_proxy_outcome(
+                        &page,
+                        ProxyOutcome::TransportFailure,
+                        &failure.action,
+                    );
+                    if proxy_rotation_mitigation_unavailable(&failure.action, feedback) {
+                        failure.mark_mitigation_exhausted();
+                    }
+                    self.close_after_error(&page, "navigation error").await;
+                    return Err(CrawlError::blocked(failure));
+                }
+                let _ = page.report_proxy_outcome(ProxyOutcome::Abandoned);
                 self.close_after_error(&page, "navigation error").await;
                 return Err(error.classify());
             }
         };
+        attempt_observation.status = response.as_ref().and_then(|response| response.status);
+        attempt_observation.loaded_url = response
+            .as_ref()
+            .and_then(|response| response.url.clone())
+            .or_else(|| Some(env.request.url.clone()));
+        self.remember_attempt(&env.request, attempt_observation.clone());
+        let retry_after = response
+            .as_ref()
+            .and_then(|response| parse_retry_after_now(&response.headers));
+        if let Some(detector) = &self.detect_anti_bot {
+            let body = match page.content().await {
+                Ok(body) => Some(body.into_bytes()),
+                Err(error) => {
+                    tracing::warn!(%error, "could not inspect browser response body for blocking");
+                    None
+                }
+            };
+            attempt_observation.response_bytes = body.as_ref().map(Vec::len);
+            self.remember_attempt(&env.request, attempt_observation);
+            let empty_headers = http::HeaderMap::new();
+            let observed_status = response.as_ref().and_then(|response| response.status);
+            let status = observed_status.unwrap_or(http::StatusCode::OK);
+            let headers = response
+                .as_ref()
+                .map(|response| &response.headers)
+                .unwrap_or(&empty_headers);
+            let final_url = response
+                .as_ref()
+                .and_then(|response| response.url.as_ref())
+                .unwrap_or(&env.request.url);
+            let signal_body = body.as_deref().unwrap_or_default();
+            let signals = AntiBotSignals::new(status, headers, signal_body, final_url);
+            if let Some(detection) = detector.classify(&signals) {
+                let mut policy_input =
+                    BlockPolicyInput::new(&env.request, &detection, BlockExecution::Browser)
+                        .with_proxy_selection_available(page.has_proxy_selection())
+                        .with_browser_available(false);
+                if let Some(status) = observed_status {
+                    policy_input = policy_input.with_status(status);
+                }
+                if let Some(body) = &body {
+                    policy_input = policy_input.with_response_bytes(body.len());
+                }
+                if let Some(session) = &session {
+                    policy_input = policy_input.with_session_id(session.id());
+                }
+                if let Some(proxy_info) = page.proxy_info() {
+                    policy_input = policy_input.with_proxy_info(proxy_info);
+                }
+                if let Some(retry_after) = retry_after {
+                    policy_input = policy_input.with_retry_after(retry_after);
+                }
+                let action = env.block_policy.decide(&policy_input);
+                if matches!(action, BlockAction::RotateIdentity) {
+                    if let Some(session) = &session {
+                        session.retire().await;
+                    }
+                }
+                let mut failure = BlockFailure::new(detection, action, BlockExecution::Browser);
+                if let Some(status) = observed_status {
+                    failure = failure.with_status(status);
+                }
+                if let Some(body) = &body {
+                    failure = failure.with_response_bytes(body.len());
+                }
+                if let Some(session) = &session {
+                    failure = failure.with_session(Arc::clone(session));
+                }
+                if let Some(proxy_info) = page.proxy_info() {
+                    failure = failure.with_proxy_info(proxy_info.clone());
+                }
+                if let Some(retry_after) = retry_after {
+                    failure = failure.with_retry_after(retry_after);
+                }
+                let feedback =
+                    report_policy_proxy_outcome(&page, ProxyOutcome::Blocked, &failure.action);
+                if proxy_rotation_mitigation_unavailable(&failure.action, feedback) {
+                    failure.mark_mitigation_exhausted();
+                }
+                self.close_after_error(&page, "anti-bot detection").await;
+                return Err(CrawlError::blocked(failure));
+            }
+        }
         if let Some(status) = response.as_ref().and_then(|response| response.status) {
-            if let Err(error) = self.classify_status(status, session.as_ref()).await {
+            if let Err(error) = self
+                .classify_status(status, retry_after, session.as_ref())
+                .await
+            {
+                if self.is_factual_block_status(status) {
+                    let _ = page.report_proxy_outcome_with_disposition(
+                        ProxyOutcome::Blocked,
+                        ProxyFeedbackDisposition::RecordOnly,
+                    );
+                } else {
+                    let _ = page.report_proxy_outcome(ProxyOutcome::Abandoned);
+                }
                 self.close_after_error(&page, "HTTP status error").await;
                 return Err(error);
             }
@@ -232,7 +478,22 @@ impl<P: BrowserProvider> BrowserKind<P> {
                 session: session.as_deref(),
                 proxy: page.proxy_info(),
             };
-            if let Err(error) = hook(context).await {
+            if let Err(mut error) = hook(context).await {
+                enrich_hook_block_failure(&mut error, session.as_ref(), page.proxy_info());
+                if let Some(failure) = error.block_failure() {
+                    let feedback =
+                        report_policy_proxy_outcome(&page, ProxyOutcome::Blocked, &failure.action);
+                    if proxy_rotation_mitigation_unavailable(&failure.action, feedback) {
+                        failure.mark_mitigation_exhausted();
+                    }
+                    if matches!(failure.action, BlockAction::RotateIdentity) {
+                        if let Some(session) = &session {
+                            session.retire().await;
+                        }
+                    }
+                } else {
+                    let _ = page.report_proxy_outcome(ProxyOutcome::Abandoned);
+                }
                 self.close_after_error(&page, "post-navigation hook error")
                     .await;
                 return Err(error);
@@ -241,6 +502,7 @@ impl<P: BrowserProvider> BrowserKind<P> {
         let storage = match self.storage.get().cloned() {
             Some(storage) => storage,
             None => {
+                let _ = page.report_proxy_outcome(ProxyOutcome::Abandoned);
                 self.close_after_error(&page, "storage initialization error")
                     .await;
                 return Err(CrawlError::critical(anyhow!(
@@ -283,6 +545,7 @@ pub struct BrowserKindBuilder<P: BrowserProvider> {
     pre_hooks: Vec<BrowserPreNavigationHook>,
     post_hooks: Vec<BrowserPostNavigationHook>,
     snapshot_errors: bool,
+    detect_anti_bot: Option<Arc<dyn AntiBotDetector>>,
 }
 
 impl<P: BrowserProvider> BrowserKindBuilder<P> {
@@ -303,6 +566,7 @@ impl<P: BrowserProvider> BrowserKindBuilder<P> {
             pre_hooks: Vec::new(),
             post_hooks: Vec::new(),
             snapshot_errors: false,
+            detect_anti_bot: None,
         }
     }
 
@@ -395,6 +659,17 @@ impl<P: BrowserProvider> BrowserKindBuilder<P> {
         self
     }
 
+    /// Enables rendered response inspection with a caller-supplied anti-bot detector.
+    pub fn detect_anti_bot(mut self, detector: Arc<dyn AntiBotDetector>) -> Self {
+        self.detect_anti_bot = Some(detector);
+        self
+    }
+
+    /// Opts into the default rendered-response anti-bot detector.
+    pub fn detect_anti_bot_default(self) -> Self {
+        self.detect_anti_bot(Arc::new(DefaultAntiBotDetector::new()))
+    }
+
     /// Sets the browser navigation deadline.
     pub fn navigation_timeout(mut self, timeout: Duration) -> Self {
         self.navigation_timeout = timeout;
@@ -465,6 +740,8 @@ impl<P: BrowserProvider> BrowserKindBuilder<P> {
             snapshot_errors: self.snapshot_errors,
             storage: OnceLock::new(),
             persist_task: Mutex::new(None),
+            detect_anti_bot: self.detect_anti_bot,
+            failed_observations: Mutex::new(HashMap::new()),
         })
     }
 }
@@ -530,7 +807,7 @@ impl<P: BrowserProvider> CrawlerKind for BrowserKind<P> {
     ) -> BoxFuture<'a, Result<Self::Context, CrawlError>> {
         Box::pin(async move {
             let session = if let Some(pool) = self.session_pool() {
-                Some(pool.session(None).await)
+                Some(pool.session(env.overrides.session_id.as_ref()).await)
             } else {
                 None
             };
@@ -539,6 +816,7 @@ impl<P: BrowserProvider> CrawlerKind for BrowserKind<P> {
     }
 
     fn observe(&self, ctx: &Self::Context) -> AttemptObservation {
+        let _ = self.take_attempt(&ctx.request);
         let mut observation = AttemptObservation::default();
         observation.status = ctx.response.as_ref().and_then(|response| response.status);
         observation.loaded_url = ctx
@@ -552,6 +830,10 @@ impl<P: BrowserProvider> CrawlerKind for BrowserKind<P> {
         observation
     }
 
+    fn observe_error(&self, request: &Request, _error: &CrawlError) -> AttemptObservation {
+        self.take_attempt(request)
+    }
+
     fn cleanup(
         &self,
         outcome: RequestOutcome<Self::Context>,
@@ -559,13 +841,30 @@ impl<P: BrowserProvider> CrawlerKind for BrowserKind<P> {
         Box::pin(async move {
             match outcome {
                 RequestOutcome::Handled(ctx) => {
+                    let _ = ctx.page.report_proxy_outcome(ProxyOutcome::Success);
                     if let Err(error) = ctx.page.close().await {
                         tracing::warn!(%error, "failed to close handled browser page");
                     }
                 }
                 RequestOutcome::HandlerFailed { ctx, error } => {
-                    if error.rotates_session() {
-                        if let Some(session) = &ctx.session {
+                    if let Some(failure) = error.block_failure() {
+                        let feedback = report_policy_proxy_outcome(
+                            &ctx.page,
+                            ProxyOutcome::Blocked,
+                            &failure.action,
+                        );
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback) {
+                            failure.mark_mitigation_exhausted();
+                        }
+                    } else {
+                        let _ = ctx.page.report_proxy_outcome(ProxyOutcome::Abandoned);
+                    }
+                    if let Some(session) = &ctx.session {
+                        if error.block_failure().is_some_and(|failure| {
+                            matches!(failure.action, BlockAction::RotateIdentity)
+                        }) {
+                            session.retire().await;
+                        } else if error.rotates_session() {
                             session.mark_bad().await;
                         }
                     }

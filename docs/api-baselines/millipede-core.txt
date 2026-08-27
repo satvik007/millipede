@@ -1,5 +1,113 @@
 pub mod millipede_core
 pub mod millipede_core::antibot
+#[non_exhaustive] pub enum millipede_core::antibot::BlockAction
+pub millipede_core::antibot::BlockAction::Fail
+pub millipede_core::antibot::BlockAction::PromoteBrowser
+pub millipede_core::antibot::BlockAction::Retry
+pub millipede_core::antibot::BlockAction::RotateIdentity
+pub millipede_core::antibot::BlockAction::RotateProxy
+impl core::clone::Clone for millipede_core::antibot::BlockAction
+pub fn millipede_core::antibot::BlockAction::clone(&self) -> millipede_core::antibot::BlockAction
+impl core::cmp::Eq for millipede_core::antibot::BlockAction
+impl core::cmp::PartialEq for millipede_core::antibot::BlockAction
+pub fn millipede_core::antibot::BlockAction::eq(&self, &millipede_core::antibot::BlockAction) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockAction
+pub fn millipede_core::antibot::BlockAction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::BlockAction
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockAction
+impl core::marker::Freeze for millipede_core::antibot::BlockAction
+impl core::marker::Send for millipede_core::antibot::BlockAction
+impl core::marker::Sync for millipede_core::antibot::BlockAction
+impl core::marker::Unpin for millipede_core::antibot::BlockAction
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockAction
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockAction
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockAction
+#[non_exhaustive] pub enum millipede_core::antibot::BlockEvidence
+pub millipede_core::antibot::BlockEvidence::BodyMarker(alloc::string::String)
+pub millipede_core::antibot::BlockEvidence::Custom(alloc::string::String)
+pub millipede_core::antibot::BlockEvidence::FinalUrl(alloc::string::String)
+pub millipede_core::antibot::BlockEvidence::Header(alloc::string::String)
+pub millipede_core::antibot::BlockEvidence::Status(u16)
+impl core::clone::Clone for millipede_core::antibot::BlockEvidence
+pub fn millipede_core::antibot::BlockEvidence::clone(&self) -> millipede_core::antibot::BlockEvidence
+impl core::cmp::Eq for millipede_core::antibot::BlockEvidence
+impl core::cmp::PartialEq for millipede_core::antibot::BlockEvidence
+pub fn millipede_core::antibot::BlockEvidence::eq(&self, &millipede_core::antibot::BlockEvidence) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockEvidence
+pub fn millipede_core::antibot::BlockEvidence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockEvidence
+impl core::marker::Freeze for millipede_core::antibot::BlockEvidence
+impl core::marker::Send for millipede_core::antibot::BlockEvidence
+impl core::marker::Sync for millipede_core::antibot::BlockEvidence
+impl core::marker::Unpin for millipede_core::antibot::BlockEvidence
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockEvidence
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockEvidence
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockEvidence
+#[non_exhaustive] pub enum millipede_core::antibot::BlockExecution
+pub millipede_core::antibot::BlockExecution::Browser
+pub millipede_core::antibot::BlockExecution::Http
+impl core::clone::Clone for millipede_core::antibot::BlockExecution
+pub fn millipede_core::antibot::BlockExecution::clone(&self) -> millipede_core::antibot::BlockExecution
+impl core::cmp::Eq for millipede_core::antibot::BlockExecution
+impl core::cmp::PartialEq for millipede_core::antibot::BlockExecution
+pub fn millipede_core::antibot::BlockExecution::eq(&self, &millipede_core::antibot::BlockExecution) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockExecution
+pub fn millipede_core::antibot::BlockExecution::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::BlockExecution
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockExecution
+impl core::marker::Freeze for millipede_core::antibot::BlockExecution
+impl core::marker::Send for millipede_core::antibot::BlockExecution
+impl core::marker::Sync for millipede_core::antibot::BlockExecution
+impl core::marker::Unpin for millipede_core::antibot::BlockExecution
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockExecution
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockExecution
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockExecution
+#[non_exhaustive] pub enum millipede_core::antibot::BlockKind
+pub millipede_core::antibot::BlockKind::AccessDenied
+pub millipede_core::antibot::BlockKind::Captcha
+pub millipede_core::antibot::BlockKind::Challenge
+pub millipede_core::antibot::BlockKind::Custom(alloc::string::String)
+pub millipede_core::antibot::BlockKind::ProxyFailure
+pub millipede_core::antibot::BlockKind::RateLimited
+impl core::clone::Clone for millipede_core::antibot::BlockKind
+pub fn millipede_core::antibot::BlockKind::clone(&self) -> millipede_core::antibot::BlockKind
+impl core::cmp::Eq for millipede_core::antibot::BlockKind
+impl core::cmp::PartialEq for millipede_core::antibot::BlockKind
+pub fn millipede_core::antibot::BlockKind::eq(&self, &millipede_core::antibot::BlockKind) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockKind
+pub fn millipede_core::antibot::BlockKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockKind
+impl core::marker::Freeze for millipede_core::antibot::BlockKind
+impl core::marker::Send for millipede_core::antibot::BlockKind
+impl core::marker::Sync for millipede_core::antibot::BlockKind
+impl core::marker::Unpin for millipede_core::antibot::BlockKind
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockKind
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockKind
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockKind
+#[non_exhaustive] pub enum millipede_core::antibot::DetectionConfidence
+pub millipede_core::antibot::DetectionConfidence::Medium
+pub millipede_core::antibot::DetectionConfidence::Strong
+pub millipede_core::antibot::DetectionConfidence::Weak
+impl core::clone::Clone for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::clone(&self) -> millipede_core::antibot::DetectionConfidence
+impl core::cmp::Eq for millipede_core::antibot::DetectionConfidence
+impl core::cmp::Ord for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::cmp(&self, &millipede_core::antibot::DetectionConfidence) -> core::cmp::Ordering
+impl core::cmp::PartialEq for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::eq(&self, &millipede_core::antibot::DetectionConfidence) -> bool
+impl core::cmp::PartialOrd for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::partial_cmp(&self, &millipede_core::antibot::DetectionConfidence) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::DetectionConfidence
+impl core::marker::StructuralPartialEq for millipede_core::antibot::DetectionConfidence
+impl core::marker::Freeze for millipede_core::antibot::DetectionConfidence
+impl core::marker::Send for millipede_core::antibot::DetectionConfidence
+impl core::marker::Sync for millipede_core::antibot::DetectionConfidence
+impl core::marker::Unpin for millipede_core::antibot::DetectionConfidence
+impl core::marker::UnsafeUnpin for millipede_core::antibot::DetectionConfidence
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::DetectionConfidence
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::DetectionConfidence
 #[non_exhaustive] pub struct millipede_core::antibot::AntiBotSignals<'a>
 pub millipede_core::antibot::AntiBotSignals::body: &'a [u8]
 pub millipede_core::antibot::AntiBotSignals::final_url: &'a url::Url
@@ -14,11 +122,90 @@ impl<'a> core::marker::Unpin for millipede_core::antibot::AntiBotSignals<'a>
 impl<'a> core::marker::UnsafeUnpin for millipede_core::antibot::AntiBotSignals<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::AntiBotSignals<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::AntiBotSignals<'a>
+#[non_exhaustive] pub struct millipede_core::antibot::BlockDetection
+pub millipede_core::antibot::BlockDetection::confidence: millipede_core::antibot::DetectionConfidence
+pub millipede_core::antibot::BlockDetection::evidence: alloc::vec::Vec<millipede_core::antibot::BlockEvidence>
+pub millipede_core::antibot::BlockDetection::kind: millipede_core::antibot::BlockKind
+pub millipede_core::antibot::BlockDetection::technology: core::option::Option<millipede_core::errors::AntiBotTech>
+impl millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::new(millipede_core::antibot::BlockKind, core::option::Option<millipede_core::errors::AntiBotTech>) -> Self
+pub fn millipede_core::antibot::BlockDetection::with_confidence(self, millipede_core::antibot::DetectionConfidence) -> Self
+pub fn millipede_core::antibot::BlockDetection::with_evidence(self, millipede_core::antibot::BlockEvidence) -> Self
+impl core::clone::Clone for millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::clone(&self) -> millipede_core::antibot::BlockDetection
+impl core::cmp::Eq for millipede_core::antibot::BlockDetection
+impl core::cmp::PartialEq for millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::eq(&self, &millipede_core::antibot::BlockDetection) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockDetection
+impl core::marker::Freeze for millipede_core::antibot::BlockDetection
+impl core::marker::Send for millipede_core::antibot::BlockDetection
+impl core::marker::Sync for millipede_core::antibot::BlockDetection
+impl core::marker::Unpin for millipede_core::antibot::BlockDetection
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockDetection
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockDetection
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockDetection
+#[non_exhaustive] pub struct millipede_core::antibot::BlockPolicyInput<'a>
+pub millipede_core::antibot::BlockPolicyInput::browser_available: bool
+pub millipede_core::antibot::BlockPolicyInput::detection: &'a millipede_core::antibot::BlockDetection
+pub millipede_core::antibot::BlockPolicyInput::execution: millipede_core::antibot::BlockExecution
+pub millipede_core::antibot::BlockPolicyInput::proxy_info: core::option::Option<&'a millipede_core::proxy::ProxyInfo>
+pub millipede_core::antibot::BlockPolicyInput::proxy_selection_available: bool
+pub millipede_core::antibot::BlockPolicyInput::request: &'a millipede_core::request::Request
+pub millipede_core::antibot::BlockPolicyInput::response_bytes: core::option::Option<usize>
+pub millipede_core::antibot::BlockPolicyInput::retry_after: core::option::Option<core::time::Duration>
+pub millipede_core::antibot::BlockPolicyInput::session_id: core::option::Option<&'a millipede_core::session::SessionId>
+pub millipede_core::antibot::BlockPolicyInput::status: core::option::Option<http::status::StatusCode>
+impl<'a> millipede_core::antibot::BlockPolicyInput<'a>
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::new(&'a millipede_core::request::Request, &'a millipede_core::antibot::BlockDetection, millipede_core::antibot::BlockExecution) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_browser_available(self, bool) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_proxy_info(self, &'a millipede_core::proxy::ProxyInfo) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_proxy_selection_available(self, bool) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_response_bytes(self, usize) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_retry_after(self, core::time::Duration) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_session_id(self, &'a millipede_core::session::SessionId) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_status(self, http::status::StatusCode) -> Self
+impl core::fmt::Debug for millipede_core::antibot::BlockPolicyInput<'_>
+pub fn millipede_core::antibot::BlockPolicyInput<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Freeze for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::marker::Send for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::marker::Sync for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::marker::Unpin for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::marker::UnsafeUnpin for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockPolicyInput<'a>
+pub struct millipede_core::antibot::CompositeAntiBotDetector
+impl millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::is_empty(&self) -> bool
+pub fn millipede_core::antibot::CompositeAntiBotDetector::len(&self) -> usize
+pub fn millipede_core::antibot::CompositeAntiBotDetector::new() -> Self
+pub fn millipede_core::antibot::CompositeAntiBotDetector::with_detector(self, alloc::sync::Arc<dyn millipede_core::antibot::AntiBotDetector>) -> Self
+impl core::clone::Clone for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::clone(&self) -> millipede_core::antibot::CompositeAntiBotDetector
+impl core::default::Default for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::default() -> millipede_core::antibot::CompositeAntiBotDetector
+impl core::fmt::Debug for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl millipede_core::antibot::AntiBotDetector for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
+pub fn millipede_core::antibot::CompositeAntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
+impl core::marker::Freeze for millipede_core::antibot::CompositeAntiBotDetector
+impl core::marker::Send for millipede_core::antibot::CompositeAntiBotDetector
+impl core::marker::Sync for millipede_core::antibot::CompositeAntiBotDetector
+impl core::marker::Unpin for millipede_core::antibot::CompositeAntiBotDetector
+impl core::marker::UnsafeUnpin for millipede_core::antibot::CompositeAntiBotDetector
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::CompositeAntiBotDetector
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::CompositeAntiBotDetector
 pub struct millipede_core::antibot::DefaultAntiBotDetector
 impl millipede_core::antibot::DefaultAntiBotDetector
 pub const millipede_core::antibot::DefaultAntiBotDetector::DEFAULT_INSPECTION_LIMIT: usize
 pub fn millipede_core::antibot::DefaultAntiBotDetector::new() -> Self
+pub fn millipede_core::antibot::DefaultAntiBotDetector::with_custom_header(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn millipede_core::antibot::DefaultAntiBotDetector::with_custom_marker(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn millipede_core::antibot::DefaultAntiBotDetector::with_custom_url_marker(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn millipede_core::antibot::DefaultAntiBotDetector::with_inspection_limit(self, usize) -> Self
 impl core::clone::Clone for millipede_core::antibot::DefaultAntiBotDetector
 pub fn millipede_core::antibot::DefaultAntiBotDetector::clone(&self) -> millipede_core::antibot::DefaultAntiBotDetector
@@ -27,6 +214,7 @@ pub fn millipede_core::antibot::DefaultAntiBotDetector::default() -> Self
 impl core::fmt::Debug for millipede_core::antibot::DefaultAntiBotDetector
 pub fn millipede_core::antibot::DefaultAntiBotDetector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl millipede_core::antibot::AntiBotDetector for millipede_core::antibot::DefaultAntiBotDetector
+pub fn millipede_core::antibot::DefaultAntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
 pub fn millipede_core::antibot::DefaultAntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
 impl core::marker::Freeze for millipede_core::antibot::DefaultAntiBotDetector
 impl core::marker::Send for millipede_core::antibot::DefaultAntiBotDetector
@@ -35,10 +223,56 @@ impl core::marker::Unpin for millipede_core::antibot::DefaultAntiBotDetector
 impl core::marker::UnsafeUnpin for millipede_core::antibot::DefaultAntiBotDetector
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::DefaultAntiBotDetector
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::DefaultAntiBotDetector
+pub struct millipede_core::antibot::DefaultBlockPolicy
+impl core::clone::Clone for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::clone(&self) -> millipede_core::antibot::DefaultBlockPolicy
+impl core::default::Default for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::default() -> millipede_core::antibot::DefaultBlockPolicy
+impl core::fmt::Debug for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::DefaultBlockPolicy
+impl millipede_core::antibot::BlockPolicy for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
+impl core::marker::Freeze for millipede_core::antibot::DefaultBlockPolicy
+impl core::marker::Send for millipede_core::antibot::DefaultBlockPolicy
+impl core::marker::Sync for millipede_core::antibot::DefaultBlockPolicy
+impl core::marker::Unpin for millipede_core::antibot::DefaultBlockPolicy
+impl core::marker::UnsafeUnpin for millipede_core::antibot::DefaultBlockPolicy
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::DefaultBlockPolicy
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::DefaultBlockPolicy
+pub struct millipede_core::antibot::FixedBlockPolicy
+impl millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::new(millipede_core::antibot::BlockAction) -> Self
+impl core::clone::Clone for millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::clone(&self) -> millipede_core::antibot::FixedBlockPolicy
+impl core::fmt::Debug for millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::FixedBlockPolicy
+impl millipede_core::antibot::BlockPolicy for millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
+impl core::marker::Freeze for millipede_core::antibot::FixedBlockPolicy
+impl core::marker::Send for millipede_core::antibot::FixedBlockPolicy
+impl core::marker::Sync for millipede_core::antibot::FixedBlockPolicy
+impl core::marker::Unpin for millipede_core::antibot::FixedBlockPolicy
+impl core::marker::UnsafeUnpin for millipede_core::antibot::FixedBlockPolicy
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::FixedBlockPolicy
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::FixedBlockPolicy
+pub const millipede_core::antibot::MAX_BLOCK_EVIDENCE: usize
 pub trait millipede_core::antibot::AntiBotDetector: core::marker::Send + core::marker::Sync + core::fmt::Debug + 'static
+pub fn millipede_core::antibot::AntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
 pub fn millipede_core::antibot::AntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
+impl millipede_core::antibot::AntiBotDetector for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
+pub fn millipede_core::antibot::CompositeAntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
 impl millipede_core::antibot::AntiBotDetector for millipede_core::antibot::DefaultAntiBotDetector
+pub fn millipede_core::antibot::DefaultAntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
 pub fn millipede_core::antibot::DefaultAntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
+pub trait millipede_core::antibot::BlockPolicy: core::marker::Send + core::marker::Sync + core::fmt::Debug + 'static
+pub fn millipede_core::antibot::BlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
+impl millipede_core::antibot::BlockPolicy for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
+impl millipede_core::antibot::BlockPolicy for millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
 pub mod millipede_core::autoscale
 #[non_exhaustive] pub enum millipede_core::autoscale::AutoscaleMode
 pub millipede_core::autoscale::AutoscaleMode::Aimd
@@ -609,8 +843,8 @@ impl<C> core::marker::Send for millipede_core::crawler::RequestOutcome<C> where 
 impl<C> core::marker::Sync for millipede_core::crawler::RequestOutcome<C> where C: core::marker::Sync
 impl<C> core::marker::Unpin for millipede_core::crawler::RequestOutcome<C> where C: core::marker::Unpin
 impl<C> core::marker::UnsafeUnpin for millipede_core::crawler::RequestOutcome<C> where C: core::marker::UnsafeUnpin
-impl<C> core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::RequestOutcome<C> where C: core::panic::unwind_safe::RefUnwindSafe
-impl<C> core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::RequestOutcome<C> where C: core::panic::unwind_safe::UnwindSafe
+impl<C> !core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::RequestOutcome<C>
+impl<C> !core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::RequestOutcome<C>
 #[non_exhaustive] pub struct millipede_core::crawler::AttemptObservation
 pub millipede_core::crawler::AttemptObservation::loaded_url: core::option::Option<url::Url>
 pub millipede_core::crawler::AttemptObservation::proxy_info: core::option::Option<millipede_core::proxy::ProxyInfo>
@@ -628,8 +862,8 @@ impl core::marker::Send for millipede_core::crawler::AttemptObservation
 impl core::marker::Sync for millipede_core::crawler::AttemptObservation
 impl core::marker::Unpin for millipede_core::crawler::AttemptObservation
 impl core::marker::UnsafeUnpin for millipede_core::crawler::AttemptObservation
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::AttemptObservation
-impl core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::AttemptObservation
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::AttemptObservation
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::AttemptObservation
 #[non_exhaustive] pub struct millipede_core::crawler::AutoscalerSnapshot
 pub millipede_core::crawler::AutoscalerSnapshot::desired_concurrency: usize
 pub millipede_core::crawler::AutoscalerSnapshot::is_fixed: bool
@@ -678,6 +912,7 @@ pub fn millipede_core::crawler::BasicKind::before_request<'a>(&'a self, &'a mut 
 pub fn millipede_core::crawler::BasicKind::cleanup(&self, millipede_core::crawler::RequestOutcome<millipede_core::crawler::BasicContext>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<millipede_core::crawler::BasicContext, millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_core::crawler::BasicKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_core::crawler::BasicKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl core::marker::Freeze for millipede_core::crawler::BasicKind
@@ -710,6 +945,7 @@ pub struct millipede_core::crawler::CrawlerBuilder<K: millipede_core::crawler::C
 impl<K: millipede_core::crawler::CrawlerKind> millipede_core::crawler::CrawlerBuilder<K>
 pub fn millipede_core::crawler::CrawlerBuilder<K>::autoscale_mode(self, millipede_core::autoscale::AutoscaleMode) -> Self
 pub fn millipede_core::crawler::CrawlerBuilder<K>::autoscaled_pool_options(self, millipede_core::autoscale::AutoscaledPoolOptions) -> Self
+pub fn millipede_core::crawler::CrawlerBuilder<K>::block_policy<P: millipede_core::antibot::BlockPolicy>(self, P) -> Self
 pub async fn millipede_core::crawler::CrawlerBuilder<K>::build(self) -> core::result::Result<millipede_core::crawler::Crawler<K>, millipede_core::crawler::CrawlerBuildError>
 pub fn millipede_core::crawler::CrawlerBuilder<K>::configuration(self, millipede_core::config::Configuration) -> Self
 pub fn millipede_core::crawler::CrawlerBuilder<K>::crawl_policy(self, millipede_core::link_extraction::CrawlPolicy) -> Self
@@ -776,12 +1012,15 @@ impl core::marker::UnsafeUnpin for millipede_core::crawler::CrawlerHandle
 impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::CrawlerHandle
 impl !core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::CrawlerHandle
 #[non_exhaustive] pub struct millipede_core::crawler::RequestEnv<'a>
+pub millipede_core::crawler::RequestEnv::block_policy: alloc::sync::Arc<dyn millipede_core::antibot::BlockPolicy>
+pub millipede_core::crawler::RequestEnv::browser_promotion_available: bool
 pub millipede_core::crawler::RequestEnv::crawler: millipede_core::crawler::CrawlerHandle
 pub millipede_core::crawler::RequestEnv::events: &'a millipede_core::events::EventBus
 pub millipede_core::crawler::RequestEnv::overrides: millipede_core::retry_strategy::AttemptOverrides
 pub millipede_core::crawler::RequestEnv::request: alloc::sync::Arc<millipede_core::request::Request>
 impl<'a> millipede_core::crawler::RequestEnv<'a>
 pub fn millipede_core::crawler::RequestEnv<'a>::duplicate(&self) -> millipede_core::crawler::RequestEnv<'a>
+pub fn millipede_core::crawler::RequestEnv<'a>::with_browser_promotion_available(self, bool) -> Self
 impl<'a> core::marker::Freeze for millipede_core::crawler::RequestEnv<'a>
 impl<'a> core::marker::Send for millipede_core::crawler::RequestEnv<'a>
 impl<'a> core::marker::Sync for millipede_core::crawler::RequestEnv<'a>
@@ -805,6 +1044,7 @@ pub fn millipede_core::crawler::CrawlerKind::before_request<'a>(&'a self, &'a mu
 pub fn millipede_core::crawler::CrawlerKind::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::CrawlerKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::CrawlerKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_core::crawler::CrawlerKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_core::crawler::CrawlerKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::CrawlerKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl millipede_core::crawler::CrawlerKind for millipede_core::crawler::BasicKind
@@ -814,6 +1054,7 @@ pub fn millipede_core::crawler::BasicKind::before_request<'a>(&'a self, &'a mut 
 pub fn millipede_core::crawler::BasicKind::cleanup(&self, millipede_core::crawler::RequestOutcome<millipede_core::crawler::BasicContext>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<millipede_core::crawler::BasicContext, millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_core::crawler::BasicKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_core::crawler::BasicKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub trait millipede_core::crawler::IntoStartRequest
@@ -950,13 +1191,19 @@ impl core::panic::unwind_safe::UnwindSafe for millipede_core::enqueue::SkippedUr
 pub mod millipede_core::errors
 #[non_exhaustive] pub enum millipede_core::errors::AntiBotTech
 pub millipede_core::errors::AntiBotTech::Akamai
+pub millipede_core::errors::AntiBotTech::ArkoseLabs
+pub millipede_core::errors::AntiBotTech::AwsWaf
 pub millipede_core::errors::AntiBotTech::Cloudflare
 pub millipede_core::errors::AntiBotTech::Custom(alloc::string::String)
 pub millipede_core::errors::AntiBotTech::DataDome
+pub millipede_core::errors::AntiBotTech::DdosGuard
 pub millipede_core::errors::AntiBotTech::Imperva
 pub millipede_core::errors::AntiBotTech::Kasada
 pub millipede_core::errors::AntiBotTech::PerimeterX
+pub millipede_core::errors::AntiBotTech::Sucuri
 pub millipede_core::errors::AntiBotTech::Unknown
+pub millipede_core::errors::AntiBotTech::VercelCheckpoint
+pub millipede_core::errors::AntiBotTech::Wordfence
 impl core::clone::Clone for millipede_core::errors::AntiBotTech
 pub fn millipede_core::errors::AntiBotTech::clone(&self) -> millipede_core::errors::AntiBotTech
 impl core::cmp::Eq for millipede_core::errors::AntiBotTech
@@ -976,6 +1223,7 @@ impl core::panic::unwind_safe::UnwindSafe for millipede_core::errors::AntiBotTec
 pub millipede_core::errors::CrawlError::AntiBotDetected
 pub millipede_core::errors::CrawlError::AntiBotDetected::source: anyhow::Error
 pub millipede_core::errors::CrawlError::AntiBotDetected::tech: millipede_core::errors::AntiBotTech
+pub millipede_core::errors::CrawlError::Blocked(alloc::boxed::Box<millipede_core::errors::BlockFailure>)
 pub millipede_core::errors::CrawlError::Critical(anyhow::Error)
 pub millipede_core::errors::CrawlError::ForceRetry(anyhow::Error)
 pub millipede_core::errors::CrawlError::MissingRoute
@@ -985,6 +1233,9 @@ pub millipede_core::errors::CrawlError::NonRetryable(anyhow::Error)
 pub millipede_core::errors::CrawlError::Retry(anyhow::Error)
 pub millipede_core::errors::CrawlError::Session(anyhow::Error)
 impl millipede_core::errors::CrawlError
+pub fn millipede_core::errors::CrawlError::anti_bot_technology(&self) -> core::option::Option<&millipede_core::errors::AntiBotTech>
+pub fn millipede_core::errors::CrawlError::block_failure(&self) -> core::option::Option<&millipede_core::errors::BlockFailure>
+pub fn millipede_core::errors::CrawlError::blocked(millipede_core::errors::BlockFailure) -> Self
 pub fn millipede_core::errors::CrawlError::counts_against_retries(&self) -> bool
 pub fn millipede_core::errors::CrawlError::critical<E: core::convert::Into<anyhow::Error>>(E) -> Self
 pub fn millipede_core::errors::CrawlError::fatal<E: core::convert::Into<anyhow::Error>>(E) -> Self
@@ -1017,8 +1268,42 @@ impl core::marker::Send for millipede_core::errors::CrawlError
 impl core::marker::Sync for millipede_core::errors::CrawlError
 impl core::marker::Unpin for millipede_core::errors::CrawlError
 impl core::marker::UnsafeUnpin for millipede_core::errors::CrawlError
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::errors::CrawlError
-impl core::panic::unwind_safe::UnwindSafe for millipede_core::errors::CrawlError
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::errors::CrawlError
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::errors::CrawlError
+#[non_exhaustive] pub struct millipede_core::errors::BlockFailure
+pub millipede_core::errors::BlockFailure::action: millipede_core::antibot::BlockAction
+pub millipede_core::errors::BlockFailure::detection: millipede_core::antibot::BlockDetection
+pub millipede_core::errors::BlockFailure::execution: millipede_core::antibot::BlockExecution
+pub millipede_core::errors::BlockFailure::proxy_info: core::option::Option<millipede_core::proxy::ProxyInfo>
+pub millipede_core::errors::BlockFailure::response_bytes: core::option::Option<usize>
+pub millipede_core::errors::BlockFailure::retry_after: core::option::Option<core::time::Duration>
+pub millipede_core::errors::BlockFailure::session_id: core::option::Option<millipede_core::session::SessionId>
+pub millipede_core::errors::BlockFailure::status: core::option::Option<http::status::StatusCode>
+impl millipede_core::errors::BlockFailure
+pub fn millipede_core::errors::BlockFailure::mark_mitigation_exhausted(&self)
+pub fn millipede_core::errors::BlockFailure::mitigation_exhausted(&self) -> bool
+pub fn millipede_core::errors::BlockFailure::new(millipede_core::antibot::BlockDetection, millipede_core::antibot::BlockAction, millipede_core::antibot::BlockExecution) -> Self
+pub fn millipede_core::errors::BlockFailure::session(&self) -> core::option::Option<&alloc::sync::Arc<millipede_core::session::Session>>
+pub fn millipede_core::errors::BlockFailure::with_proxy_info(self, millipede_core::proxy::ProxyInfo) -> Self
+pub fn millipede_core::errors::BlockFailure::with_response_bytes(self, usize) -> Self
+pub fn millipede_core::errors::BlockFailure::with_retry_after(self, core::time::Duration) -> Self
+pub fn millipede_core::errors::BlockFailure::with_session(self, alloc::sync::Arc<millipede_core::session::Session>) -> Self
+pub fn millipede_core::errors::BlockFailure::with_session_id(self, millipede_core::session::SessionId) -> Self
+pub fn millipede_core::errors::BlockFailure::with_status(self, http::status::StatusCode) -> Self
+impl core::clone::Clone for millipede_core::errors::BlockFailure
+pub fn millipede_core::errors::BlockFailure::clone(&self) -> millipede_core::errors::BlockFailure
+impl core::error::Error for millipede_core::errors::BlockFailure
+impl core::fmt::Debug for millipede_core::errors::BlockFailure
+pub fn millipede_core::errors::BlockFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for millipede_core::errors::BlockFailure
+pub fn millipede_core::errors::BlockFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for millipede_core::errors::BlockFailure
+impl core::marker::Send for millipede_core::errors::BlockFailure
+impl core::marker::Sync for millipede_core::errors::BlockFailure
+impl core::marker::Unpin for millipede_core::errors::BlockFailure
+impl core::marker::UnsafeUnpin for millipede_core::errors::BlockFailure
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::errors::BlockFailure
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::errors::BlockFailure
 pub mod millipede_core::events
 #[non_exhaustive] pub enum millipede_core::events::CrawlerEvent
 pub millipede_core::events::CrawlerEvent::Aborting
@@ -1133,8 +1418,8 @@ impl core::marker::Send for millipede_core::handler::FailedRequestContext
 impl core::marker::Sync for millipede_core::handler::FailedRequestContext
 impl core::marker::Unpin for millipede_core::handler::FailedRequestContext
 impl core::marker::UnsafeUnpin for millipede_core::handler::FailedRequestContext
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::handler::FailedRequestContext
-impl core::panic::unwind_safe::UnwindSafe for millipede_core::handler::FailedRequestContext
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::handler::FailedRequestContext
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::handler::FailedRequestContext
 pub trait millipede_core::handler::FailedRequestHandler: core::marker::Send + core::marker::Sync + 'static
 pub fn millipede_core::handler::FailedRequestHandler::handle(&self, millipede_core::handler::FailedRequestContext) -> futures_core::future::BoxFuture<'static, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl<F, Fut> millipede_core::handler::FailedRequestHandler for F where F: core::ops::function::Fn(millipede_core::handler::FailedRequestContext) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = core::result::Result<(), millipede_core::errors::CrawlError>> + core::marker::Send + 'static
@@ -1283,6 +1568,8 @@ impl !core::panic::unwind_safe::UnwindSafe for millipede_core::http_client::Stre
 pub trait millipede_core::http_client::HttpClient: core::marker::Send + core::marker::Sync + 'static
 pub fn millipede_core::http_client::HttpClient::send<'life0, 'async_trait>(&'life0 self, millipede_core::http_client::HttpRequest) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<millipede_core::http_client::HttpResponse, millipede_core::http_client::HttpClientError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn millipede_core::http_client::HttpClient::stream<'life0, 'async_trait>(&'life0 self, millipede_core::http_client::HttpRequest) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<millipede_core::http_client::StreamingResponse, millipede_core::http_client::HttpClientError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn millipede_core::http_client::parse_retry_after(&http::header::map::HeaderMap, time::offset_date_time::OffsetDateTime) -> core::option::Option<core::time::Duration>
+pub fn millipede_core::http_client::parse_retry_after_now(&http::header::map::HeaderMap) -> core::option::Option<core::time::Duration>
 pub mod millipede_core::link_extraction
 pub enum millipede_core::link_extraction::EnqueueStrategy
 pub millipede_core::link_extraction::EnqueueStrategy::All
@@ -1450,13 +1737,19 @@ pub use millipede_core::prelude::HeaderMap
 pub use millipede_core::prelude::Method
 #[non_exhaustive] pub enum millipede_core::prelude::AntiBotTech
 pub millipede_core::prelude::AntiBotTech::Akamai
+pub millipede_core::prelude::AntiBotTech::ArkoseLabs
+pub millipede_core::prelude::AntiBotTech::AwsWaf
 pub millipede_core::prelude::AntiBotTech::Cloudflare
 pub millipede_core::prelude::AntiBotTech::Custom(alloc::string::String)
 pub millipede_core::prelude::AntiBotTech::DataDome
+pub millipede_core::prelude::AntiBotTech::DdosGuard
 pub millipede_core::prelude::AntiBotTech::Imperva
 pub millipede_core::prelude::AntiBotTech::Kasada
 pub millipede_core::prelude::AntiBotTech::PerimeterX
+pub millipede_core::prelude::AntiBotTech::Sucuri
 pub millipede_core::prelude::AntiBotTech::Unknown
+pub millipede_core::prelude::AntiBotTech::VercelCheckpoint
+pub millipede_core::prelude::AntiBotTech::Wordfence
 impl core::clone::Clone for millipede_core::errors::AntiBotTech
 pub fn millipede_core::errors::AntiBotTech::clone(&self) -> millipede_core::errors::AntiBotTech
 impl core::cmp::Eq for millipede_core::errors::AntiBotTech
@@ -1488,6 +1781,90 @@ impl core::marker::Unpin for millipede_core::autoscale::AutoscaleMode
 impl core::marker::UnsafeUnpin for millipede_core::autoscale::AutoscaleMode
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::autoscale::AutoscaleMode
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::autoscale::AutoscaleMode
+#[non_exhaustive] pub enum millipede_core::prelude::BlockAction
+pub millipede_core::prelude::BlockAction::Fail
+pub millipede_core::prelude::BlockAction::PromoteBrowser
+pub millipede_core::prelude::BlockAction::Retry
+pub millipede_core::prelude::BlockAction::RotateIdentity
+pub millipede_core::prelude::BlockAction::RotateProxy
+impl core::clone::Clone for millipede_core::antibot::BlockAction
+pub fn millipede_core::antibot::BlockAction::clone(&self) -> millipede_core::antibot::BlockAction
+impl core::cmp::Eq for millipede_core::antibot::BlockAction
+impl core::cmp::PartialEq for millipede_core::antibot::BlockAction
+pub fn millipede_core::antibot::BlockAction::eq(&self, &millipede_core::antibot::BlockAction) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockAction
+pub fn millipede_core::antibot::BlockAction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::BlockAction
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockAction
+impl core::marker::Freeze for millipede_core::antibot::BlockAction
+impl core::marker::Send for millipede_core::antibot::BlockAction
+impl core::marker::Sync for millipede_core::antibot::BlockAction
+impl core::marker::Unpin for millipede_core::antibot::BlockAction
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockAction
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockAction
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockAction
+#[non_exhaustive] pub enum millipede_core::prelude::BlockEvidence
+pub millipede_core::prelude::BlockEvidence::BodyMarker(alloc::string::String)
+pub millipede_core::prelude::BlockEvidence::Custom(alloc::string::String)
+pub millipede_core::prelude::BlockEvidence::FinalUrl(alloc::string::String)
+pub millipede_core::prelude::BlockEvidence::Header(alloc::string::String)
+pub millipede_core::prelude::BlockEvidence::Status(u16)
+impl core::clone::Clone for millipede_core::antibot::BlockEvidence
+pub fn millipede_core::antibot::BlockEvidence::clone(&self) -> millipede_core::antibot::BlockEvidence
+impl core::cmp::Eq for millipede_core::antibot::BlockEvidence
+impl core::cmp::PartialEq for millipede_core::antibot::BlockEvidence
+pub fn millipede_core::antibot::BlockEvidence::eq(&self, &millipede_core::antibot::BlockEvidence) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockEvidence
+pub fn millipede_core::antibot::BlockEvidence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockEvidence
+impl core::marker::Freeze for millipede_core::antibot::BlockEvidence
+impl core::marker::Send for millipede_core::antibot::BlockEvidence
+impl core::marker::Sync for millipede_core::antibot::BlockEvidence
+impl core::marker::Unpin for millipede_core::antibot::BlockEvidence
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockEvidence
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockEvidence
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockEvidence
+#[non_exhaustive] pub enum millipede_core::prelude::BlockExecution
+pub millipede_core::prelude::BlockExecution::Browser
+pub millipede_core::prelude::BlockExecution::Http
+impl core::clone::Clone for millipede_core::antibot::BlockExecution
+pub fn millipede_core::antibot::BlockExecution::clone(&self) -> millipede_core::antibot::BlockExecution
+impl core::cmp::Eq for millipede_core::antibot::BlockExecution
+impl core::cmp::PartialEq for millipede_core::antibot::BlockExecution
+pub fn millipede_core::antibot::BlockExecution::eq(&self, &millipede_core::antibot::BlockExecution) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockExecution
+pub fn millipede_core::antibot::BlockExecution::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::BlockExecution
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockExecution
+impl core::marker::Freeze for millipede_core::antibot::BlockExecution
+impl core::marker::Send for millipede_core::antibot::BlockExecution
+impl core::marker::Sync for millipede_core::antibot::BlockExecution
+impl core::marker::Unpin for millipede_core::antibot::BlockExecution
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockExecution
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockExecution
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockExecution
+#[non_exhaustive] pub enum millipede_core::prelude::BlockKind
+pub millipede_core::prelude::BlockKind::AccessDenied
+pub millipede_core::prelude::BlockKind::Captcha
+pub millipede_core::prelude::BlockKind::Challenge
+pub millipede_core::prelude::BlockKind::Custom(alloc::string::String)
+pub millipede_core::prelude::BlockKind::ProxyFailure
+pub millipede_core::prelude::BlockKind::RateLimited
+impl core::clone::Clone for millipede_core::antibot::BlockKind
+pub fn millipede_core::antibot::BlockKind::clone(&self) -> millipede_core::antibot::BlockKind
+impl core::cmp::Eq for millipede_core::antibot::BlockKind
+impl core::cmp::PartialEq for millipede_core::antibot::BlockKind
+pub fn millipede_core::antibot::BlockKind::eq(&self, &millipede_core::antibot::BlockKind) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockKind
+pub fn millipede_core::antibot::BlockKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockKind
+impl core::marker::Freeze for millipede_core::antibot::BlockKind
+impl core::marker::Send for millipede_core::antibot::BlockKind
+impl core::marker::Sync for millipede_core::antibot::BlockKind
+impl core::marker::Unpin for millipede_core::antibot::BlockKind
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockKind
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockKind
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockKind
 #[non_exhaustive] pub enum millipede_core::prelude::ConfigError
 pub millipede_core::prelude::ConfigError::InvalidEnvVar
 pub millipede_core::prelude::ConfigError::InvalidEnvVar::message: alloc::string::String
@@ -1529,6 +1906,7 @@ impl core::panic::unwind_safe::UnwindSafe for millipede_core::cookies::CookieJar
 pub millipede_core::prelude::CrawlError::AntiBotDetected
 pub millipede_core::prelude::CrawlError::AntiBotDetected::source: anyhow::Error
 pub millipede_core::prelude::CrawlError::AntiBotDetected::tech: millipede_core::errors::AntiBotTech
+pub millipede_core::prelude::CrawlError::Blocked(alloc::boxed::Box<millipede_core::errors::BlockFailure>)
 pub millipede_core::prelude::CrawlError::Critical(anyhow::Error)
 pub millipede_core::prelude::CrawlError::ForceRetry(anyhow::Error)
 pub millipede_core::prelude::CrawlError::MissingRoute
@@ -1538,6 +1916,9 @@ pub millipede_core::prelude::CrawlError::NonRetryable(anyhow::Error)
 pub millipede_core::prelude::CrawlError::Retry(anyhow::Error)
 pub millipede_core::prelude::CrawlError::Session(anyhow::Error)
 impl millipede_core::errors::CrawlError
+pub fn millipede_core::errors::CrawlError::anti_bot_technology(&self) -> core::option::Option<&millipede_core::errors::AntiBotTech>
+pub fn millipede_core::errors::CrawlError::block_failure(&self) -> core::option::Option<&millipede_core::errors::BlockFailure>
+pub fn millipede_core::errors::CrawlError::blocked(millipede_core::errors::BlockFailure) -> Self
 pub fn millipede_core::errors::CrawlError::counts_against_retries(&self) -> bool
 pub fn millipede_core::errors::CrawlError::critical<E: core::convert::Into<anyhow::Error>>(E) -> Self
 pub fn millipede_core::errors::CrawlError::fatal<E: core::convert::Into<anyhow::Error>>(E) -> Self
@@ -1570,8 +1951,8 @@ impl core::marker::Send for millipede_core::errors::CrawlError
 impl core::marker::Sync for millipede_core::errors::CrawlError
 impl core::marker::Unpin for millipede_core::errors::CrawlError
 impl core::marker::UnsafeUnpin for millipede_core::errors::CrawlError
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::errors::CrawlError
-impl core::panic::unwind_safe::UnwindSafe for millipede_core::errors::CrawlError
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::errors::CrawlError
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::errors::CrawlError
 #[non_exhaustive] pub enum millipede_core::prelude::CrawlerBuildError
 pub millipede_core::prelude::CrawlerBuildError::Config(millipede_core::config::ConfigError)
 pub millipede_core::prelude::CrawlerBuildError::InvalidConcurrencyBounds
@@ -1618,6 +1999,30 @@ impl core::marker::Unpin for millipede_core::events::CrawlerEvent
 impl core::marker::UnsafeUnpin for millipede_core::events::CrawlerEvent
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::events::CrawlerEvent
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::events::CrawlerEvent
+#[non_exhaustive] pub enum millipede_core::prelude::DetectionConfidence
+pub millipede_core::prelude::DetectionConfidence::Medium
+pub millipede_core::prelude::DetectionConfidence::Strong
+pub millipede_core::prelude::DetectionConfidence::Weak
+impl core::clone::Clone for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::clone(&self) -> millipede_core::antibot::DetectionConfidence
+impl core::cmp::Eq for millipede_core::antibot::DetectionConfidence
+impl core::cmp::Ord for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::cmp(&self, &millipede_core::antibot::DetectionConfidence) -> core::cmp::Ordering
+impl core::cmp::PartialEq for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::eq(&self, &millipede_core::antibot::DetectionConfidence) -> bool
+impl core::cmp::PartialOrd for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::partial_cmp(&self, &millipede_core::antibot::DetectionConfidence) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for millipede_core::antibot::DetectionConfidence
+pub fn millipede_core::antibot::DetectionConfidence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::DetectionConfidence
+impl core::marker::StructuralPartialEq for millipede_core::antibot::DetectionConfidence
+impl core::marker::Freeze for millipede_core::antibot::DetectionConfidence
+impl core::marker::Send for millipede_core::antibot::DetectionConfidence
+impl core::marker::Sync for millipede_core::antibot::DetectionConfidence
+impl core::marker::Unpin for millipede_core::antibot::DetectionConfidence
+impl core::marker::UnsafeUnpin for millipede_core::antibot::DetectionConfidence
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::DetectionConfidence
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::DetectionConfidence
 pub enum millipede_core::prelude::EnqueueStrategy
 pub millipede_core::prelude::EnqueueStrategy::All
 pub millipede_core::prelude::EnqueueStrategy::SameDomain
@@ -1735,6 +2140,79 @@ impl core::marker::Unpin for millipede_core::router::MethodFilter
 impl core::marker::UnsafeUnpin for millipede_core::router::MethodFilter
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::router::MethodFilter
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::router::MethodFilter
+#[non_exhaustive] pub enum millipede_core::prelude::ProxyExhaustionPolicy
+pub millipede_core::prelude::ProxyExhaustionPolicy::MarkExhausted
+pub millipede_core::prelude::ProxyExhaustionPolicy::ReuseHighest
+impl core::clone::Clone for millipede_core::proxy::ProxyExhaustionPolicy
+pub fn millipede_core::proxy::ProxyExhaustionPolicy::clone(&self) -> millipede_core::proxy::ProxyExhaustionPolicy
+impl core::cmp::Eq for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::cmp::PartialEq for millipede_core::proxy::ProxyExhaustionPolicy
+pub fn millipede_core::proxy::ProxyExhaustionPolicy::eq(&self, &millipede_core::proxy::ProxyExhaustionPolicy) -> bool
+impl core::default::Default for millipede_core::proxy::ProxyExhaustionPolicy
+pub fn millipede_core::proxy::ProxyExhaustionPolicy::default() -> millipede_core::proxy::ProxyExhaustionPolicy
+impl core::fmt::Debug for millipede_core::proxy::ProxyExhaustionPolicy
+pub fn millipede_core::proxy::ProxyExhaustionPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::Freeze for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::Send for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::Sync for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::Unpin for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyExhaustionPolicy
+#[non_exhaustive] pub enum millipede_core::prelude::ProxyFeedbackDisposition
+pub millipede_core::prelude::ProxyFeedbackDisposition::ApplyTransition
+pub millipede_core::prelude::ProxyFeedbackDisposition::RecordOnly
+impl core::clone::Clone for millipede_core::proxy::ProxyFeedbackDisposition
+pub fn millipede_core::proxy::ProxyFeedbackDisposition::clone(&self) -> millipede_core::proxy::ProxyFeedbackDisposition
+impl core::cmp::Eq for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::cmp::PartialEq for millipede_core::proxy::ProxyFeedbackDisposition
+pub fn millipede_core::proxy::ProxyFeedbackDisposition::eq(&self, &millipede_core::proxy::ProxyFeedbackDisposition) -> bool
+impl core::default::Default for millipede_core::proxy::ProxyFeedbackDisposition
+pub fn millipede_core::proxy::ProxyFeedbackDisposition::default() -> millipede_core::proxy::ProxyFeedbackDisposition
+impl core::fmt::Debug for millipede_core::proxy::ProxyFeedbackDisposition
+pub fn millipede_core::proxy::ProxyFeedbackDisposition::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::Freeze for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::Send for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::Sync for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::Unpin for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyFeedbackDisposition
+#[non_exhaustive] pub enum millipede_core::prelude::ProxyFeedbackResult
+pub millipede_core::prelude::ProxyFeedbackResult::Duplicate
+pub millipede_core::prelude::ProxyFeedbackResult::Escalated
+pub millipede_core::prelude::ProxyFeedbackResult::Escalated::from_tier: u8
+pub millipede_core::prelude::ProxyFeedbackResult::Escalated::to_tier: u8
+pub millipede_core::prelude::ProxyFeedbackResult::Exhausted
+pub millipede_core::prelude::ProxyFeedbackResult::Exhausted::tier: core::option::Option<u8>
+pub millipede_core::prelude::ProxyFeedbackResult::Foreign
+pub millipede_core::prelude::ProxyFeedbackResult::Recorded
+pub millipede_core::prelude::ProxyFeedbackResult::Recovered
+pub millipede_core::prelude::ProxyFeedbackResult::Recovered::from_tier: u8
+pub millipede_core::prelude::ProxyFeedbackResult::Recovered::to_tier: u8
+pub millipede_core::prelude::ProxyFeedbackResult::Stale
+pub millipede_core::prelude::ProxyFeedbackResult::Unavailable
+pub millipede_core::prelude::ProxyFeedbackResult::Unavailable::tier: core::option::Option<u8>
+impl core::clone::Clone for millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyFeedbackResult::clone(&self) -> millipede_core::proxy::ProxyFeedbackResult
+impl core::cmp::Eq for millipede_core::proxy::ProxyFeedbackResult
+impl core::cmp::PartialEq for millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyFeedbackResult::eq(&self, &millipede_core::proxy::ProxyFeedbackResult) -> bool
+impl core::fmt::Debug for millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyFeedbackResult::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::Freeze for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::Send for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::Sync for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::Unpin for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyFeedbackResult
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyFeedbackResult
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyFeedbackResult
 #[non_exhaustive] pub enum millipede_core::prelude::ProxyKind
 pub millipede_core::prelude::ProxyKind::Custom(alloc::string::String)
 pub millipede_core::prelude::ProxyKind::Default
@@ -1758,6 +2236,27 @@ impl core::marker::Unpin for millipede_core::proxy::ProxyKind
 impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyKind
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyKind
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyKind
+#[non_exhaustive] pub enum millipede_core::prelude::ProxyOutcome
+pub millipede_core::prelude::ProxyOutcome::Abandoned
+pub millipede_core::prelude::ProxyOutcome::Blocked
+pub millipede_core::prelude::ProxyOutcome::Success
+pub millipede_core::prelude::ProxyOutcome::TransportFailure
+impl core::clone::Clone for millipede_core::proxy::ProxyOutcome
+pub fn millipede_core::proxy::ProxyOutcome::clone(&self) -> millipede_core::proxy::ProxyOutcome
+impl core::cmp::Eq for millipede_core::proxy::ProxyOutcome
+impl core::cmp::PartialEq for millipede_core::proxy::ProxyOutcome
+pub fn millipede_core::proxy::ProxyOutcome::eq(&self, &millipede_core::proxy::ProxyOutcome) -> bool
+impl core::fmt::Debug for millipede_core::proxy::ProxyOutcome
+pub fn millipede_core::proxy::ProxyOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxyOutcome
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxyOutcome
+impl core::marker::Freeze for millipede_core::proxy::ProxyOutcome
+impl core::marker::Send for millipede_core::proxy::ProxyOutcome
+impl core::marker::Sync for millipede_core::proxy::ProxyOutcome
+impl core::marker::Unpin for millipede_core::proxy::ProxyOutcome
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyOutcome
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyOutcome
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyOutcome
 pub enum millipede_core::prelude::RequestBody
 pub millipede_core::prelude::RequestBody::Bytes(alloc::vec::Vec<u8>)
 pub millipede_core::prelude::RequestBody::Form(alloc::vec::Vec<(alloc::string::String, alloc::string::String)>)
@@ -1841,8 +2340,8 @@ impl<C> core::marker::Send for millipede_core::crawler::RequestOutcome<C> where 
 impl<C> core::marker::Sync for millipede_core::crawler::RequestOutcome<C> where C: core::marker::Sync
 impl<C> core::marker::Unpin for millipede_core::crawler::RequestOutcome<C> where C: core::marker::Unpin
 impl<C> core::marker::UnsafeUnpin for millipede_core::crawler::RequestOutcome<C> where C: core::marker::UnsafeUnpin
-impl<C> core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::RequestOutcome<C> where C: core::panic::unwind_safe::RefUnwindSafe
-impl<C> core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::RequestOutcome<C> where C: core::panic::unwind_safe::UnwindSafe
+impl<C> !core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::RequestOutcome<C>
+impl<C> !core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::RequestOutcome<C>
 #[non_exhaustive] pub enum millipede_core::prelude::RequestSource
 pub millipede_core::prelude::RequestSource::Request(millipede_core::request::Request)
 impl core::clone::Clone for millipede_core::storage::RequestSource
@@ -2143,8 +2642,8 @@ impl core::marker::Send for millipede_core::crawler::AttemptObservation
 impl core::marker::Sync for millipede_core::crawler::AttemptObservation
 impl core::marker::Unpin for millipede_core::crawler::AttemptObservation
 impl core::marker::UnsafeUnpin for millipede_core::crawler::AttemptObservation
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::AttemptObservation
-impl core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::AttemptObservation
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::crawler::AttemptObservation
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::crawler::AttemptObservation
 #[non_exhaustive] pub struct millipede_core::prelude::AttemptOutcome<'a>
 pub millipede_core::prelude::AttemptOutcome::anti_bot: core::option::Option<millipede_core::errors::AntiBotTech>
 pub millipede_core::prelude::AttemptOutcome::attempt: u32
@@ -2159,11 +2658,13 @@ impl<'a> core::marker::Send for millipede_core::retry_strategy::AttemptOutcome<'
 impl<'a> core::marker::Sync for millipede_core::retry_strategy::AttemptOutcome<'a>
 impl<'a> core::marker::Unpin for millipede_core::retry_strategy::AttemptOutcome<'a>
 impl<'a> core::marker::UnsafeUnpin for millipede_core::retry_strategy::AttemptOutcome<'a>
-impl<'a> core::panic::unwind_safe::RefUnwindSafe for millipede_core::retry_strategy::AttemptOutcome<'a>
-impl<'a> core::panic::unwind_safe::UnwindSafe for millipede_core::retry_strategy::AttemptOutcome<'a>
+impl<'a> !core::panic::unwind_safe::RefUnwindSafe for millipede_core::retry_strategy::AttemptOutcome<'a>
+impl<'a> !core::panic::unwind_safe::UnwindSafe for millipede_core::retry_strategy::AttemptOutcome<'a>
 #[non_exhaustive] pub struct millipede_core::prelude::AttemptOverrides
 pub millipede_core::prelude::AttemptOverrides::backoff: core::option::Option<core::time::Duration>
 pub millipede_core::prelude::AttemptOverrides::proxy_kind: core::option::Option<millipede_core::proxy::ProxyKind>
+pub millipede_core::prelude::AttemptOverrides::proxy_rotation: u32
+pub millipede_core::prelude::AttemptOverrides::session_id: core::option::Option<millipede_core::session::SessionId>
 pub millipede_core::prelude::AttemptOverrides::user_agent_profile: core::option::Option<alloc::string::String>
 impl core::clone::Clone for millipede_core::retry_strategy::AttemptOverrides
 pub fn millipede_core::retry_strategy::AttemptOverrides::clone(&self) -> millipede_core::retry_strategy::AttemptOverrides
@@ -2286,6 +2787,7 @@ pub fn millipede_core::crawler::BasicKind::before_request<'a>(&'a self, &'a mut 
 pub fn millipede_core::crawler::BasicKind::cleanup(&self, millipede_core::crawler::RequestOutcome<millipede_core::crawler::BasicContext>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<millipede_core::crawler::BasicContext, millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_core::crawler::BasicKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_core::crawler::BasicKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl core::marker::Freeze for millipede_core::crawler::BasicKind
@@ -2310,6 +2812,95 @@ impl core::marker::Unpin for millipede_core::storage::BatchAddHandle
 impl core::marker::UnsafeUnpin for millipede_core::storage::BatchAddHandle
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::storage::BatchAddHandle
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::storage::BatchAddHandle
+#[non_exhaustive] pub struct millipede_core::prelude::BlockDetection
+pub millipede_core::prelude::BlockDetection::confidence: millipede_core::antibot::DetectionConfidence
+pub millipede_core::prelude::BlockDetection::evidence: alloc::vec::Vec<millipede_core::antibot::BlockEvidence>
+pub millipede_core::prelude::BlockDetection::kind: millipede_core::antibot::BlockKind
+pub millipede_core::prelude::BlockDetection::technology: core::option::Option<millipede_core::errors::AntiBotTech>
+impl millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::new(millipede_core::antibot::BlockKind, core::option::Option<millipede_core::errors::AntiBotTech>) -> Self
+pub fn millipede_core::antibot::BlockDetection::with_confidence(self, millipede_core::antibot::DetectionConfidence) -> Self
+pub fn millipede_core::antibot::BlockDetection::with_evidence(self, millipede_core::antibot::BlockEvidence) -> Self
+impl core::clone::Clone for millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::clone(&self) -> millipede_core::antibot::BlockDetection
+impl core::cmp::Eq for millipede_core::antibot::BlockDetection
+impl core::cmp::PartialEq for millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::eq(&self, &millipede_core::antibot::BlockDetection) -> bool
+impl core::fmt::Debug for millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for millipede_core::antibot::BlockDetection
+pub fn millipede_core::antibot::BlockDetection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_core::antibot::BlockDetection
+impl core::marker::Freeze for millipede_core::antibot::BlockDetection
+impl core::marker::Send for millipede_core::antibot::BlockDetection
+impl core::marker::Sync for millipede_core::antibot::BlockDetection
+impl core::marker::Unpin for millipede_core::antibot::BlockDetection
+impl core::marker::UnsafeUnpin for millipede_core::antibot::BlockDetection
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockDetection
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockDetection
+#[non_exhaustive] pub struct millipede_core::prelude::BlockFailure
+pub millipede_core::prelude::BlockFailure::action: millipede_core::antibot::BlockAction
+pub millipede_core::prelude::BlockFailure::detection: millipede_core::antibot::BlockDetection
+pub millipede_core::prelude::BlockFailure::execution: millipede_core::antibot::BlockExecution
+pub millipede_core::prelude::BlockFailure::proxy_info: core::option::Option<millipede_core::proxy::ProxyInfo>
+pub millipede_core::prelude::BlockFailure::response_bytes: core::option::Option<usize>
+pub millipede_core::prelude::BlockFailure::retry_after: core::option::Option<core::time::Duration>
+pub millipede_core::prelude::BlockFailure::session_id: core::option::Option<millipede_core::session::SessionId>
+pub millipede_core::prelude::BlockFailure::status: core::option::Option<http::status::StatusCode>
+impl millipede_core::errors::BlockFailure
+pub fn millipede_core::errors::BlockFailure::mark_mitigation_exhausted(&self)
+pub fn millipede_core::errors::BlockFailure::mitigation_exhausted(&self) -> bool
+pub fn millipede_core::errors::BlockFailure::new(millipede_core::antibot::BlockDetection, millipede_core::antibot::BlockAction, millipede_core::antibot::BlockExecution) -> Self
+pub fn millipede_core::errors::BlockFailure::session(&self) -> core::option::Option<&alloc::sync::Arc<millipede_core::session::Session>>
+pub fn millipede_core::errors::BlockFailure::with_proxy_info(self, millipede_core::proxy::ProxyInfo) -> Self
+pub fn millipede_core::errors::BlockFailure::with_response_bytes(self, usize) -> Self
+pub fn millipede_core::errors::BlockFailure::with_retry_after(self, core::time::Duration) -> Self
+pub fn millipede_core::errors::BlockFailure::with_session(self, alloc::sync::Arc<millipede_core::session::Session>) -> Self
+pub fn millipede_core::errors::BlockFailure::with_session_id(self, millipede_core::session::SessionId) -> Self
+pub fn millipede_core::errors::BlockFailure::with_status(self, http::status::StatusCode) -> Self
+impl core::clone::Clone for millipede_core::errors::BlockFailure
+pub fn millipede_core::errors::BlockFailure::clone(&self) -> millipede_core::errors::BlockFailure
+impl core::error::Error for millipede_core::errors::BlockFailure
+impl core::fmt::Debug for millipede_core::errors::BlockFailure
+pub fn millipede_core::errors::BlockFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for millipede_core::errors::BlockFailure
+pub fn millipede_core::errors::BlockFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for millipede_core::errors::BlockFailure
+impl core::marker::Send for millipede_core::errors::BlockFailure
+impl core::marker::Sync for millipede_core::errors::BlockFailure
+impl core::marker::Unpin for millipede_core::errors::BlockFailure
+impl core::marker::UnsafeUnpin for millipede_core::errors::BlockFailure
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::errors::BlockFailure
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::errors::BlockFailure
+#[non_exhaustive] pub struct millipede_core::prelude::BlockPolicyInput<'a>
+pub millipede_core::prelude::BlockPolicyInput::browser_available: bool
+pub millipede_core::prelude::BlockPolicyInput::detection: &'a millipede_core::antibot::BlockDetection
+pub millipede_core::prelude::BlockPolicyInput::execution: millipede_core::antibot::BlockExecution
+pub millipede_core::prelude::BlockPolicyInput::proxy_info: core::option::Option<&'a millipede_core::proxy::ProxyInfo>
+pub millipede_core::prelude::BlockPolicyInput::proxy_selection_available: bool
+pub millipede_core::prelude::BlockPolicyInput::request: &'a millipede_core::request::Request
+pub millipede_core::prelude::BlockPolicyInput::response_bytes: core::option::Option<usize>
+pub millipede_core::prelude::BlockPolicyInput::retry_after: core::option::Option<core::time::Duration>
+pub millipede_core::prelude::BlockPolicyInput::session_id: core::option::Option<&'a millipede_core::session::SessionId>
+pub millipede_core::prelude::BlockPolicyInput::status: core::option::Option<http::status::StatusCode>
+impl<'a> millipede_core::antibot::BlockPolicyInput<'a>
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::new(&'a millipede_core::request::Request, &'a millipede_core::antibot::BlockDetection, millipede_core::antibot::BlockExecution) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_browser_available(self, bool) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_proxy_info(self, &'a millipede_core::proxy::ProxyInfo) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_proxy_selection_available(self, bool) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_response_bytes(self, usize) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_retry_after(self, core::time::Duration) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_session_id(self, &'a millipede_core::session::SessionId) -> Self
+pub fn millipede_core::antibot::BlockPolicyInput<'a>::with_status(self, http::status::StatusCode) -> Self
+impl core::fmt::Debug for millipede_core::antibot::BlockPolicyInput<'_>
+pub fn millipede_core::antibot::BlockPolicyInput<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Freeze for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::marker::Send for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::marker::Sync for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::marker::Unpin for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::marker::UnsafeUnpin for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::BlockPolicyInput<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::BlockPolicyInput<'a>
 pub struct millipede_core::prelude::ClientLoadSignal
 impl millipede_core::autoscale::ClientLoadSignal
 pub fn millipede_core::autoscale::ClientLoadSignal::handle(&self) -> millipede_core::autoscale::ClientLoadSignalHandle
@@ -2343,6 +2934,28 @@ impl core::marker::Unpin for millipede_core::autoscale::ClientLoadSignalHandle
 impl core::marker::UnsafeUnpin for millipede_core::autoscale::ClientLoadSignalHandle
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::autoscale::ClientLoadSignalHandle
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::autoscale::ClientLoadSignalHandle
+pub struct millipede_core::prelude::CompositeAntiBotDetector
+impl millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::is_empty(&self) -> bool
+pub fn millipede_core::antibot::CompositeAntiBotDetector::len(&self) -> usize
+pub fn millipede_core::antibot::CompositeAntiBotDetector::new() -> Self
+pub fn millipede_core::antibot::CompositeAntiBotDetector::with_detector(self, alloc::sync::Arc<dyn millipede_core::antibot::AntiBotDetector>) -> Self
+impl core::clone::Clone for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::clone(&self) -> millipede_core::antibot::CompositeAntiBotDetector
+impl core::default::Default for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::default() -> millipede_core::antibot::CompositeAntiBotDetector
+impl core::fmt::Debug for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl millipede_core::antibot::AntiBotDetector for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
+pub fn millipede_core::antibot::CompositeAntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
+impl core::marker::Freeze for millipede_core::antibot::CompositeAntiBotDetector
+impl core::marker::Send for millipede_core::antibot::CompositeAntiBotDetector
+impl core::marker::Sync for millipede_core::antibot::CompositeAntiBotDetector
+impl core::marker::Unpin for millipede_core::antibot::CompositeAntiBotDetector
+impl core::marker::UnsafeUnpin for millipede_core::antibot::CompositeAntiBotDetector
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::CompositeAntiBotDetector
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::CompositeAntiBotDetector
 pub struct millipede_core::prelude::Configuration
 impl millipede_core::config::Configuration
 pub fn millipede_core::config::Configuration::available_memory_ratio(&self) -> core::option::Option<f32>
@@ -2527,6 +3140,7 @@ pub struct millipede_core::prelude::CrawlerBuilder<K: millipede_core::crawler::C
 impl<K: millipede_core::crawler::CrawlerKind> millipede_core::crawler::CrawlerBuilder<K>
 pub fn millipede_core::crawler::CrawlerBuilder<K>::autoscale_mode(self, millipede_core::autoscale::AutoscaleMode) -> Self
 pub fn millipede_core::crawler::CrawlerBuilder<K>::autoscaled_pool_options(self, millipede_core::autoscale::AutoscaledPoolOptions) -> Self
+pub fn millipede_core::crawler::CrawlerBuilder<K>::block_policy<P: millipede_core::antibot::BlockPolicy>(self, P) -> Self
 pub async fn millipede_core::crawler::CrawlerBuilder<K>::build(self) -> core::result::Result<millipede_core::crawler::Crawler<K>, millipede_core::crawler::CrawlerBuildError>
 pub fn millipede_core::crawler::CrawlerBuilder<K>::configuration(self, millipede_core::config::Configuration) -> Self
 pub fn millipede_core::crawler::CrawlerBuilder<K>::crawl_policy(self, millipede_core::link_extraction::CrawlPolicy) -> Self
@@ -2614,7 +3228,9 @@ pub struct millipede_core::prelude::DefaultAntiBotDetector
 impl millipede_core::antibot::DefaultAntiBotDetector
 pub const millipede_core::antibot::DefaultAntiBotDetector::DEFAULT_INSPECTION_LIMIT: usize
 pub fn millipede_core::antibot::DefaultAntiBotDetector::new() -> Self
+pub fn millipede_core::antibot::DefaultAntiBotDetector::with_custom_header(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn millipede_core::antibot::DefaultAntiBotDetector::with_custom_marker(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn millipede_core::antibot::DefaultAntiBotDetector::with_custom_url_marker(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn millipede_core::antibot::DefaultAntiBotDetector::with_inspection_limit(self, usize) -> Self
 impl core::clone::Clone for millipede_core::antibot::DefaultAntiBotDetector
 pub fn millipede_core::antibot::DefaultAntiBotDetector::clone(&self) -> millipede_core::antibot::DefaultAntiBotDetector
@@ -2623,6 +3239,7 @@ pub fn millipede_core::antibot::DefaultAntiBotDetector::default() -> Self
 impl core::fmt::Debug for millipede_core::antibot::DefaultAntiBotDetector
 pub fn millipede_core::antibot::DefaultAntiBotDetector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl millipede_core::antibot::AntiBotDetector for millipede_core::antibot::DefaultAntiBotDetector
+pub fn millipede_core::antibot::DefaultAntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
 pub fn millipede_core::antibot::DefaultAntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
 impl core::marker::Freeze for millipede_core::antibot::DefaultAntiBotDetector
 impl core::marker::Send for millipede_core::antibot::DefaultAntiBotDetector
@@ -2631,6 +3248,23 @@ impl core::marker::Unpin for millipede_core::antibot::DefaultAntiBotDetector
 impl core::marker::UnsafeUnpin for millipede_core::antibot::DefaultAntiBotDetector
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::DefaultAntiBotDetector
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::DefaultAntiBotDetector
+pub struct millipede_core::prelude::DefaultBlockPolicy
+impl core::clone::Clone for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::clone(&self) -> millipede_core::antibot::DefaultBlockPolicy
+impl core::default::Default for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::default() -> millipede_core::antibot::DefaultBlockPolicy
+impl core::fmt::Debug for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::DefaultBlockPolicy
+impl millipede_core::antibot::BlockPolicy for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
+impl core::marker::Freeze for millipede_core::antibot::DefaultBlockPolicy
+impl core::marker::Send for millipede_core::antibot::DefaultBlockPolicy
+impl core::marker::Sync for millipede_core::antibot::DefaultBlockPolicy
+impl core::marker::Unpin for millipede_core::antibot::DefaultBlockPolicy
+impl core::marker::UnsafeUnpin for millipede_core::antibot::DefaultBlockPolicy
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::DefaultBlockPolicy
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::DefaultBlockPolicy
 pub struct millipede_core::prelude::EnqueueLinker
 impl millipede_core::enqueue::EnqueueLinker
 pub async fn millipede_core::enqueue::EnqueueLinker::all(&self) -> core::result::Result<millipede_core::enqueue::EnqueueResult, millipede_core::errors::CrawlError>
@@ -2768,8 +3402,8 @@ impl core::marker::Send for millipede_core::handler::FailedRequestContext
 impl core::marker::Sync for millipede_core::handler::FailedRequestContext
 impl core::marker::Unpin for millipede_core::handler::FailedRequestContext
 impl core::marker::UnsafeUnpin for millipede_core::handler::FailedRequestContext
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::handler::FailedRequestContext
-impl core::panic::unwind_safe::UnwindSafe for millipede_core::handler::FailedRequestContext
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::handler::FailedRequestContext
+impl !core::panic::unwind_safe::UnwindSafe for millipede_core::handler::FailedRequestContext
 pub struct millipede_core::prelude::FinalStatistics
 pub millipede_core::prelude::FinalStatistics::crawler_runtime: core::time::Duration
 pub millipede_core::prelude::FinalStatistics::errors: alloc::collections::btree::map::BTreeMap<alloc::string::String, u64>
@@ -2802,6 +3436,23 @@ impl core::marker::Unpin for millipede_core::statistics::FinalStatistics
 impl core::marker::UnsafeUnpin for millipede_core::statistics::FinalStatistics
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::statistics::FinalStatistics
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::statistics::FinalStatistics
+pub struct millipede_core::prelude::FixedBlockPolicy
+impl millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::new(millipede_core::antibot::BlockAction) -> Self
+impl core::clone::Clone for millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::clone(&self) -> millipede_core::antibot::FixedBlockPolicy
+impl core::fmt::Debug for millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::antibot::FixedBlockPolicy
+impl millipede_core::antibot::BlockPolicy for millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
+impl core::marker::Freeze for millipede_core::antibot::FixedBlockPolicy
+impl core::marker::Send for millipede_core::antibot::FixedBlockPolicy
+impl core::marker::Sync for millipede_core::antibot::FixedBlockPolicy
+impl core::marker::Unpin for millipede_core::antibot::FixedBlockPolicy
+impl core::marker::UnsafeUnpin for millipede_core::antibot::FixedBlockPolicy
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::antibot::FixedBlockPolicy
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::antibot::FixedBlockPolicy
 pub struct millipede_core::prelude::GlobPattern
 impl core::clone::Clone for millipede_core::link_extraction::GlobPattern
 pub fn millipede_core::link_extraction::GlobPattern::clone(&self) -> millipede_core::link_extraction::GlobPattern
@@ -3144,10 +3795,17 @@ pub fn millipede_core::proxy::ProxyConfiguration::custom<R: millipede_core::prox
 pub async fn millipede_core::proxy::ProxyConfiguration::new_proxy_info(&self, millipede_core::proxy::ProxyResolveContext<'_>) -> core::result::Result<core::option::Option<millipede_core::proxy::ProxyInfo>, millipede_core::errors::CrawlError>
 pub async fn millipede_core::proxy::ProxyConfiguration::new_url(&self, millipede_core::proxy::ProxyResolveContext<'_>) -> core::result::Result<core::option::Option<url::Url>, millipede_core::errors::CrawlError>
 pub fn millipede_core::proxy::ProxyConfiguration::report_blocked(&self, &url::Url)
+pub fn millipede_core::proxy::ProxyConfiguration::report_outcome(&self, &millipede_core::proxy::ProxyFeedbackToken, millipede_core::proxy::ProxyOutcome) -> millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyConfiguration::report_outcome_with_disposition(&self, &millipede_core::proxy::ProxyFeedbackToken, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyConfiguration::report_selection(&self, &millipede_core::proxy::ProxySelection, millipede_core::proxy::ProxyOutcome) -> millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyConfiguration::report_selection_with_disposition(&self, &millipede_core::proxy::ProxySelection, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> millipede_core::proxy::ProxyFeedbackResult
 pub fn millipede_core::proxy::ProxyConfiguration::report_success(&self, &url::Url)
 pub fn millipede_core::proxy::ProxyConfiguration::rotating(impl core::iter::traits::collect::IntoIterator<Item = url::Url>, millipede_core::proxy::RotationStrategy) -> Self
 pub fn millipede_core::proxy::ProxyConfiguration::round_robin(impl core::iter::traits::collect::IntoIterator<Item = url::Url>) -> Self
+pub async fn millipede_core::proxy::ProxyConfiguration::select(&self, millipede_core::proxy::ProxyResolveContext<'_>) -> core::result::Result<millipede_core::proxy::ProxySelection, millipede_core::errors::CrawlError>
+pub async fn millipede_core::proxy::ProxyConfiguration::select_with_options(&self, millipede_core::proxy::ProxyResolveContext<'_>, millipede_core::proxy::ProxySelectionOptions) -> core::result::Result<millipede_core::proxy::ProxySelection, millipede_core::errors::CrawlError>
 pub fn millipede_core::proxy::ProxyConfiguration::tiered(alloc::vec::Vec<alloc::vec::Vec<core::option::Option<url::Url>>>) -> Self
+pub fn millipede_core::proxy::ProxyConfiguration::tiered_with_options(alloc::vec::Vec<alloc::vec::Vec<core::option::Option<url::Url>>>, millipede_core::proxy::TieredProxyOptions) -> Self
 pub fn millipede_core::proxy::ProxyConfiguration::tiered_with_probe_interval(alloc::vec::Vec<alloc::vec::Vec<core::option::Option<url::Url>>>, u32) -> Self
 impl core::fmt::Debug for millipede_core::proxy::ProxyConfiguration
 pub fn millipede_core::proxy::ProxyConfiguration::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -3158,6 +3816,18 @@ impl core::marker::Unpin for millipede_core::proxy::ProxyConfiguration
 impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyConfiguration
 impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyConfiguration
 impl !core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyConfiguration
+pub struct millipede_core::prelude::ProxyFeedbackToken
+impl core::clone::Clone for millipede_core::proxy::ProxyFeedbackToken
+pub fn millipede_core::proxy::ProxyFeedbackToken::clone(&self) -> millipede_core::proxy::ProxyFeedbackToken
+impl core::fmt::Debug for millipede_core::proxy::ProxyFeedbackToken
+pub fn millipede_core::proxy::ProxyFeedbackToken::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for millipede_core::proxy::ProxyFeedbackToken
+impl core::marker::Send for millipede_core::proxy::ProxyFeedbackToken
+impl core::marker::Sync for millipede_core::proxy::ProxyFeedbackToken
+impl core::marker::Unpin for millipede_core::proxy::ProxyFeedbackToken
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyFeedbackToken
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyFeedbackToken
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyFeedbackToken
 #[non_exhaustive] pub struct millipede_core::prelude::ProxyInfo
 pub millipede_core::prelude::ProxyInfo::hostname: alloc::string::String
 pub millipede_core::prelude::ProxyInfo::password: core::option::Option<alloc::string::String>
@@ -3221,6 +3891,49 @@ impl<'a> core::marker::Unpin for millipede_core::proxy::ProxyRouteContext<'a>
 impl<'a> core::marker::UnsafeUnpin for millipede_core::proxy::ProxyRouteContext<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyRouteContext<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyRouteContext<'a>
+pub struct millipede_core::prelude::ProxySelection
+impl millipede_core::proxy::ProxySelection
+pub fn millipede_core::proxy::ProxySelection::feedback_token(&self) -> &millipede_core::proxy::ProxyFeedbackToken
+pub fn millipede_core::proxy::ProxySelection::into_parts(self) -> (core::option::Option<millipede_core::proxy::ProxyInfo>, millipede_core::proxy::ProxyFeedbackToken)
+pub fn millipede_core::proxy::ProxySelection::is_direct(&self) -> bool
+pub fn millipede_core::proxy::ProxySelection::is_exhausted(&self) -> bool
+pub fn millipede_core::proxy::ProxySelection::proxy_info(&self) -> core::option::Option<&millipede_core::proxy::ProxyInfo>
+pub fn millipede_core::proxy::ProxySelection::proxy_url(&self) -> core::option::Option<&url::Url>
+pub fn millipede_core::proxy::ProxySelection::tier(&self) -> core::option::Option<u8>
+impl core::clone::Clone for millipede_core::proxy::ProxySelection
+pub fn millipede_core::proxy::ProxySelection::clone(&self) -> millipede_core::proxy::ProxySelection
+impl core::fmt::Debug for millipede_core::proxy::ProxySelection
+pub fn millipede_core::proxy::ProxySelection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for millipede_core::proxy::ProxySelection
+impl core::marker::Send for millipede_core::proxy::ProxySelection
+impl core::marker::Sync for millipede_core::proxy::ProxySelection
+impl core::marker::Unpin for millipede_core::proxy::ProxySelection
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxySelection
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxySelection
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxySelection
+#[non_exhaustive] pub struct millipede_core::prelude::ProxySelectionOptions
+pub millipede_core::prelude::ProxySelectionOptions::proxy_rotation: u32
+impl millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::new() -> Self
+pub fn millipede_core::proxy::ProxySelectionOptions::proxy_rotation(self, u32) -> Self
+impl core::clone::Clone for millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::clone(&self) -> millipede_core::proxy::ProxySelectionOptions
+impl core::cmp::Eq for millipede_core::proxy::ProxySelectionOptions
+impl core::cmp::PartialEq for millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::eq(&self, &millipede_core::proxy::ProxySelectionOptions) -> bool
+impl core::default::Default for millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::default() -> millipede_core::proxy::ProxySelectionOptions
+impl core::fmt::Debug for millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::Freeze for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::Send for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::Sync for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::Unpin for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxySelectionOptions
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxySelectionOptions
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxySelectionOptions
 pub struct millipede_core::prelude::RateLimitReportingClient
 impl millipede_core::storage::rate_limit::RateLimitReportingClient
 pub fn millipede_core::storage::rate_limit::RateLimitReportingClient::new(alloc::sync::Arc<dyn millipede_core::storage::StorageClient>, millipede_core::autoscale::ClientLoadSignalHandle) -> alloc::sync::Arc<dyn millipede_core::storage::StorageClient>
@@ -3333,12 +4046,15 @@ impl core::marker::UnsafeUnpin for millipede_core::request::RequestBuilder
 impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::request::RequestBuilder
 impl !core::panic::unwind_safe::UnwindSafe for millipede_core::request::RequestBuilder
 #[non_exhaustive] pub struct millipede_core::prelude::RequestEnv<'a>
+pub millipede_core::prelude::RequestEnv::block_policy: alloc::sync::Arc<dyn millipede_core::antibot::BlockPolicy>
+pub millipede_core::prelude::RequestEnv::browser_promotion_available: bool
 pub millipede_core::prelude::RequestEnv::crawler: millipede_core::crawler::CrawlerHandle
 pub millipede_core::prelude::RequestEnv::events: &'a millipede_core::events::EventBus
 pub millipede_core::prelude::RequestEnv::overrides: millipede_core::retry_strategy::AttemptOverrides
 pub millipede_core::prelude::RequestEnv::request: alloc::sync::Arc<millipede_core::request::Request>
 impl<'a> millipede_core::crawler::RequestEnv<'a>
 pub fn millipede_core::crawler::RequestEnv<'a>::duplicate(&self) -> millipede_core::crawler::RequestEnv<'a>
+pub fn millipede_core::crawler::RequestEnv<'a>::with_browser_promotion_available(self, bool) -> Self
 impl<'a> core::marker::Freeze for millipede_core::crawler::RequestEnv<'a>
 impl<'a> core::marker::Send for millipede_core::crawler::RequestEnv<'a>
 impl<'a> core::marker::Sync for millipede_core::crawler::RequestEnv<'a>
@@ -3453,6 +4169,7 @@ impl millipede_core::session::Session
 pub fn millipede_core::session::Session::cookie_jar(&self) -> &alloc::sync::Arc<millipede_core::cookies::CookieJar>
 pub async fn millipede_core::session::Session::error_score(&self) -> f32
 pub fn millipede_core::session::Session::id(&self) -> &millipede_core::session::SessionId
+pub fn millipede_core::session::Session::identity(&self) -> &millipede_core::session::SessionIdentity
 pub async fn millipede_core::session::Session::is_blocked(&self) -> bool
 pub fn millipede_core::session::Session::is_expired(&self) -> bool
 pub async fn millipede_core::session::Session::is_retired(&self) -> bool
@@ -3507,10 +4224,14 @@ pub fn millipede_core::session::SessionId::clone(&self) -> millipede_core::sessi
 impl core::cmp::Eq for millipede_core::session::SessionId
 impl core::cmp::PartialEq for millipede_core::session::SessionId
 pub fn millipede_core::session::SessionId::eq(&self, &millipede_core::session::SessionId) -> bool
+impl core::convert::From<&millipede_core::session::SessionId> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::from(&millipede_core::session::SessionId) -> Self
 impl core::convert::From<&millipede_core::session::SessionId> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(&millipede_core::session::SessionId) -> Self
 impl core::convert::From<alloc::string::String> for millipede_core::session::SessionId
 pub fn millipede_core::session::SessionId::from(alloc::string::String) -> Self
+impl core::convert::From<millipede_core::session::SessionId> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::from(millipede_core::session::SessionId) -> Self
 impl core::convert::From<millipede_core::session::SessionId> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(millipede_core::session::SessionId) -> Self
 impl core::fmt::Debug for millipede_core::session::SessionId
@@ -3531,6 +4252,42 @@ impl core::marker::Unpin for millipede_core::session::SessionId
 impl core::marker::UnsafeUnpin for millipede_core::session::SessionId
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::session::SessionId
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::session::SessionId
+pub struct millipede_core::prelude::SessionIdentity
+impl millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::fingerprint_seed(&self) -> &str
+pub fn millipede_core::session::SessionIdentity::from_id(millipede_core::session::SessionId) -> Self
+pub fn millipede_core::session::SessionIdentity::id(&self) -> &millipede_core::session::SessionId
+pub fn millipede_core::session::SessionIdentity::proxy_session_key(&self) -> &str
+pub fn millipede_core::session::SessionIdentity::transport_profile_key(&self) -> &str
+impl core::clone::Clone for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::clone(&self) -> millipede_core::session::SessionIdentity
+impl core::cmp::Eq for millipede_core::session::SessionIdentity
+impl core::cmp::PartialEq for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::eq(&self, &millipede_core::session::SessionIdentity) -> bool
+impl core::convert::From<&millipede_core::session::SessionId> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::from(&millipede_core::session::SessionId) -> Self
+impl core::convert::From<&millipede_core::session::SessionIdentity> for millipede_core::session::SessionToken
+pub fn millipede_core::session::SessionToken::from(&millipede_core::session::SessionIdentity) -> Self
+impl core::convert::From<millipede_core::session::SessionId> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::from(millipede_core::session::SessionId) -> Self
+impl core::convert::From<millipede_core::session::SessionIdentity> for millipede_core::session::SessionToken
+pub fn millipede_core::session::SessionToken::from(millipede_core::session::SessionIdentity) -> Self
+impl core::fmt::Debug for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for millipede_core::session::SessionIdentity
+impl serde_core::ser::Serialize for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for millipede_core::session::SessionIdentity
+impl core::marker::Send for millipede_core::session::SessionIdentity
+impl core::marker::Sync for millipede_core::session::SessionIdentity
+impl core::marker::Unpin for millipede_core::session::SessionIdentity
+impl core::marker::UnsafeUnpin for millipede_core::session::SessionIdentity
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::session::SessionIdentity
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::session::SessionIdentity
 pub struct millipede_core::prelude::SessionPool
 impl millipede_core::session::SessionPool
 pub fn millipede_core::session::SessionPool::attach_persistence(&self, alloc::sync::Arc<dyn millipede_core::storage::KeyValueStore>)
@@ -3579,12 +4336,16 @@ impl core::cmp::PartialEq for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::eq(&self, &millipede_core::session::SessionToken) -> bool
 impl core::convert::From<&millipede_core::session::SessionId> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(&millipede_core::session::SessionId) -> Self
+impl core::convert::From<&millipede_core::session::SessionIdentity> for millipede_core::session::SessionToken
+pub fn millipede_core::session::SessionToken::from(&millipede_core::session::SessionIdentity) -> Self
 impl core::convert::From<&str> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(&str) -> Self
 impl core::convert::From<alloc::string::String> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(alloc::string::String) -> Self
 impl core::convert::From<millipede_core::session::SessionId> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(millipede_core::session::SessionId) -> Self
+impl core::convert::From<millipede_core::session::SessionIdentity> for millipede_core::session::SessionToken
+pub fn millipede_core::session::SessionToken::from(millipede_core::session::SessionIdentity) -> Self
 impl core::fmt::Debug for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for millipede_core::session::SessionToken
@@ -3816,6 +4577,34 @@ impl core::marker::Unpin for millipede_core::autoscale::SystemStatusOptions
 impl core::marker::UnsafeUnpin for millipede_core::autoscale::SystemStatusOptions
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::autoscale::SystemStatusOptions
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::autoscale::SystemStatusOptions
+#[non_exhaustive] pub struct millipede_core::prelude::TieredProxyOptions
+pub millipede_core::prelude::TieredProxyOptions::exhaustion_policy: millipede_core::proxy::ProxyExhaustionPolicy
+pub millipede_core::prelude::TieredProxyOptions::history_capacity: usize
+pub millipede_core::prelude::TieredProxyOptions::max_domains: usize
+pub millipede_core::prelude::TieredProxyOptions::probe_after_successes: u32
+impl millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::exhaustion_policy(self, millipede_core::proxy::ProxyExhaustionPolicy) -> Self
+pub fn millipede_core::proxy::TieredProxyOptions::history_capacity(self, usize) -> Self
+pub fn millipede_core::proxy::TieredProxyOptions::max_domains(self, usize) -> Self
+pub fn millipede_core::proxy::TieredProxyOptions::new() -> Self
+pub fn millipede_core::proxy::TieredProxyOptions::probe_after_successes(self, u32) -> Self
+impl core::clone::Clone for millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::clone(&self) -> millipede_core::proxy::TieredProxyOptions
+impl core::cmp::Eq for millipede_core::proxy::TieredProxyOptions
+impl core::cmp::PartialEq for millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::eq(&self, &millipede_core::proxy::TieredProxyOptions) -> bool
+impl core::default::Default for millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::default() -> Self
+impl core::fmt::Debug for millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_core::proxy::TieredProxyOptions
+impl core::marker::Freeze for millipede_core::proxy::TieredProxyOptions
+impl core::marker::Send for millipede_core::proxy::TieredProxyOptions
+impl core::marker::Sync for millipede_core::proxy::TieredProxyOptions
+impl core::marker::Unpin for millipede_core::proxy::TieredProxyOptions
+impl core::marker::UnsafeUnpin for millipede_core::proxy::TieredProxyOptions
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::TieredProxyOptions
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::TieredProxyOptions
 pub struct millipede_core::prelude::TokioRuntimeLoadSignal
 impl millipede_core::autoscale::TokioRuntimeLoadSignal
 pub fn millipede_core::autoscale::TokioRuntimeLoadSignal::new(millipede_core::autoscale::TokioRuntimeLoadSignalOptions) -> Self
@@ -3901,13 +4690,25 @@ impl core::marker::Unpin for millipede_core::request::UserData
 impl core::marker::UnsafeUnpin for millipede_core::request::UserData
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::request::UserData
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::request::UserData
+pub const millipede_core::prelude::MAX_BLOCK_EVIDENCE: usize
 pub const millipede_core::prelude::SESSION_POOL_PERSIST_KEY: &str
 pub const millipede_core::prelude::SITEMAP_STATE_KEY: &str
 pub const millipede_core::prelude::STATISTICS_PERSIST_KEY: &str
 pub trait millipede_core::prelude::AntiBotDetector: core::marker::Send + core::marker::Sync + core::fmt::Debug + 'static
+pub fn millipede_core::prelude::AntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
 pub fn millipede_core::prelude::AntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
+impl millipede_core::antibot::AntiBotDetector for millipede_core::antibot::CompositeAntiBotDetector
+pub fn millipede_core::antibot::CompositeAntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
+pub fn millipede_core::antibot::CompositeAntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
 impl millipede_core::antibot::AntiBotDetector for millipede_core::antibot::DefaultAntiBotDetector
+pub fn millipede_core::antibot::DefaultAntiBotDetector::classify(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::antibot::BlockDetection>
 pub fn millipede_core::antibot::DefaultAntiBotDetector::detect(&self, &millipede_core::antibot::AntiBotSignals<'_>) -> core::option::Option<millipede_core::errors::AntiBotTech>
+pub trait millipede_core::prelude::BlockPolicy: core::marker::Send + core::marker::Sync + core::fmt::Debug + 'static
+pub fn millipede_core::prelude::BlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
+impl millipede_core::antibot::BlockPolicy for millipede_core::antibot::DefaultBlockPolicy
+pub fn millipede_core::antibot::DefaultBlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
+impl millipede_core::antibot::BlockPolicy for millipede_core::antibot::FixedBlockPolicy
+pub fn millipede_core::antibot::FixedBlockPolicy::decide(&self, &millipede_core::antibot::BlockPolicyInput<'_>) -> millipede_core::antibot::BlockAction
 pub trait millipede_core::prelude::CrawlerKind: core::marker::Send + core::marker::Sync + 'static
 pub type millipede_core::prelude::CrawlerKind::Context: core::marker::Send + core::clone::Clone + 'static
 pub fn millipede_core::prelude::CrawlerKind::after_success<'a>(&'a self, &'a mut Self::Context) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
@@ -3915,6 +4716,7 @@ pub fn millipede_core::prelude::CrawlerKind::before_request<'a>(&'a self, &'a mu
 pub fn millipede_core::prelude::CrawlerKind::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::prelude::CrawlerKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_core::prelude::CrawlerKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_core::prelude::CrawlerKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_core::prelude::CrawlerKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::prelude::CrawlerKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl millipede_core::crawler::CrawlerKind for millipede_core::crawler::BasicKind
@@ -3924,6 +4726,7 @@ pub fn millipede_core::crawler::BasicKind::before_request<'a>(&'a self, &'a mut 
 pub fn millipede_core::crawler::BasicKind::cleanup(&self, millipede_core::crawler::RequestOutcome<millipede_core::crawler::BasicContext>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<millipede_core::crawler::BasicContext, millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_core::crawler::BasicKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_core::crawler::BasicKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_core::crawler::BasicKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub trait millipede_core::prelude::Dataset: core::marker::Send + core::marker::Sync
@@ -4040,6 +4843,7 @@ impl<C, F, Fut> millipede_core::handler::Middleware<C> for F where F: core::ops:
 pub fn F::run(&self, C) -> futures_core::future::BoxFuture<'static, core::result::Result<C, millipede_core::errors::CrawlError>>
 pub trait millipede_core::prelude::ProxyResolver: core::marker::Send + core::marker::Sync + 'static
 pub fn millipede_core::prelude::ProxyResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, millipede_core::proxy::ProxyResolveContext<'life1>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<core::option::Option<url::Url>, millipede_core::errors::CrawlError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn millipede_core::prelude::ProxyResolver::resolve_with_options<'life0, 'life1, 'async_trait>(&'life0 self, millipede_core::proxy::ProxyResolveContext<'life1>, millipede_core::proxy::ProxySelectionOptions) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<core::option::Option<url::Url>, millipede_core::errors::CrawlError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub trait millipede_core::prelude::ProxyStrategy: core::marker::Send + core::marker::Sync + 'static
 pub fn millipede_core::prelude::ProxyStrategy::route(&self, &millipede_core::proxy::ProxyRouteContext<'_>) -> millipede_core::proxy::ProxyKind
 pub trait millipede_core::prelude::RequestHandler<C>: core::marker::Send + core::marker::Sync + 'static
@@ -4095,6 +4899,79 @@ pub type millipede_core::prelude::QueueOpInfo = millipede_core::storage::Process
 pub type millipede_core::prelude::ResultStream = tokio::sync::broadcast::Receiver<millipede_core::events::HandledRequest>
 pub type millipede_core::prelude::StorageResult<T> = core::result::Result<T, millipede_core::storage::StorageError>
 pub mod millipede_core::proxy
+#[non_exhaustive] pub enum millipede_core::proxy::ProxyExhaustionPolicy
+pub millipede_core::proxy::ProxyExhaustionPolicy::MarkExhausted
+pub millipede_core::proxy::ProxyExhaustionPolicy::ReuseHighest
+impl core::clone::Clone for millipede_core::proxy::ProxyExhaustionPolicy
+pub fn millipede_core::proxy::ProxyExhaustionPolicy::clone(&self) -> millipede_core::proxy::ProxyExhaustionPolicy
+impl core::cmp::Eq for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::cmp::PartialEq for millipede_core::proxy::ProxyExhaustionPolicy
+pub fn millipede_core::proxy::ProxyExhaustionPolicy::eq(&self, &millipede_core::proxy::ProxyExhaustionPolicy) -> bool
+impl core::default::Default for millipede_core::proxy::ProxyExhaustionPolicy
+pub fn millipede_core::proxy::ProxyExhaustionPolicy::default() -> millipede_core::proxy::ProxyExhaustionPolicy
+impl core::fmt::Debug for millipede_core::proxy::ProxyExhaustionPolicy
+pub fn millipede_core::proxy::ProxyExhaustionPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::Freeze for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::Send for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::Sync for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::Unpin for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyExhaustionPolicy
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyExhaustionPolicy
+#[non_exhaustive] pub enum millipede_core::proxy::ProxyFeedbackDisposition
+pub millipede_core::proxy::ProxyFeedbackDisposition::ApplyTransition
+pub millipede_core::proxy::ProxyFeedbackDisposition::RecordOnly
+impl core::clone::Clone for millipede_core::proxy::ProxyFeedbackDisposition
+pub fn millipede_core::proxy::ProxyFeedbackDisposition::clone(&self) -> millipede_core::proxy::ProxyFeedbackDisposition
+impl core::cmp::Eq for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::cmp::PartialEq for millipede_core::proxy::ProxyFeedbackDisposition
+pub fn millipede_core::proxy::ProxyFeedbackDisposition::eq(&self, &millipede_core::proxy::ProxyFeedbackDisposition) -> bool
+impl core::default::Default for millipede_core::proxy::ProxyFeedbackDisposition
+pub fn millipede_core::proxy::ProxyFeedbackDisposition::default() -> millipede_core::proxy::ProxyFeedbackDisposition
+impl core::fmt::Debug for millipede_core::proxy::ProxyFeedbackDisposition
+pub fn millipede_core::proxy::ProxyFeedbackDisposition::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::Freeze for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::Send for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::Sync for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::Unpin for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyFeedbackDisposition
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyFeedbackDisposition
+#[non_exhaustive] pub enum millipede_core::proxy::ProxyFeedbackResult
+pub millipede_core::proxy::ProxyFeedbackResult::Duplicate
+pub millipede_core::proxy::ProxyFeedbackResult::Escalated
+pub millipede_core::proxy::ProxyFeedbackResult::Escalated::from_tier: u8
+pub millipede_core::proxy::ProxyFeedbackResult::Escalated::to_tier: u8
+pub millipede_core::proxy::ProxyFeedbackResult::Exhausted
+pub millipede_core::proxy::ProxyFeedbackResult::Exhausted::tier: core::option::Option<u8>
+pub millipede_core::proxy::ProxyFeedbackResult::Foreign
+pub millipede_core::proxy::ProxyFeedbackResult::Recorded
+pub millipede_core::proxy::ProxyFeedbackResult::Recovered
+pub millipede_core::proxy::ProxyFeedbackResult::Recovered::from_tier: u8
+pub millipede_core::proxy::ProxyFeedbackResult::Recovered::to_tier: u8
+pub millipede_core::proxy::ProxyFeedbackResult::Stale
+pub millipede_core::proxy::ProxyFeedbackResult::Unavailable
+pub millipede_core::proxy::ProxyFeedbackResult::Unavailable::tier: core::option::Option<u8>
+impl core::clone::Clone for millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyFeedbackResult::clone(&self) -> millipede_core::proxy::ProxyFeedbackResult
+impl core::cmp::Eq for millipede_core::proxy::ProxyFeedbackResult
+impl core::cmp::PartialEq for millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyFeedbackResult::eq(&self, &millipede_core::proxy::ProxyFeedbackResult) -> bool
+impl core::fmt::Debug for millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyFeedbackResult::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::Freeze for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::Send for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::Sync for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::Unpin for millipede_core::proxy::ProxyFeedbackResult
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyFeedbackResult
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyFeedbackResult
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyFeedbackResult
 #[non_exhaustive] pub enum millipede_core::proxy::ProxyKind
 pub millipede_core::proxy::ProxyKind::Custom(alloc::string::String)
 pub millipede_core::proxy::ProxyKind::Default
@@ -4118,6 +4995,27 @@ impl core::marker::Unpin for millipede_core::proxy::ProxyKind
 impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyKind
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyKind
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyKind
+#[non_exhaustive] pub enum millipede_core::proxy::ProxyOutcome
+pub millipede_core::proxy::ProxyOutcome::Abandoned
+pub millipede_core::proxy::ProxyOutcome::Blocked
+pub millipede_core::proxy::ProxyOutcome::Success
+pub millipede_core::proxy::ProxyOutcome::TransportFailure
+impl core::clone::Clone for millipede_core::proxy::ProxyOutcome
+pub fn millipede_core::proxy::ProxyOutcome::clone(&self) -> millipede_core::proxy::ProxyOutcome
+impl core::cmp::Eq for millipede_core::proxy::ProxyOutcome
+impl core::cmp::PartialEq for millipede_core::proxy::ProxyOutcome
+pub fn millipede_core::proxy::ProxyOutcome::eq(&self, &millipede_core::proxy::ProxyOutcome) -> bool
+impl core::fmt::Debug for millipede_core::proxy::ProxyOutcome
+pub fn millipede_core::proxy::ProxyOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxyOutcome
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxyOutcome
+impl core::marker::Freeze for millipede_core::proxy::ProxyOutcome
+impl core::marker::Send for millipede_core::proxy::ProxyOutcome
+impl core::marker::Sync for millipede_core::proxy::ProxyOutcome
+impl core::marker::Unpin for millipede_core::proxy::ProxyOutcome
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyOutcome
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyOutcome
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyOutcome
 #[non_exhaustive] pub enum millipede_core::proxy::RotationStrategy
 pub millipede_core::proxy::RotationStrategy::Random
 pub millipede_core::proxy::RotationStrategy::RoundRobin
@@ -4163,10 +5061,17 @@ pub fn millipede_core::proxy::ProxyConfiguration::custom<R: millipede_core::prox
 pub async fn millipede_core::proxy::ProxyConfiguration::new_proxy_info(&self, millipede_core::proxy::ProxyResolveContext<'_>) -> core::result::Result<core::option::Option<millipede_core::proxy::ProxyInfo>, millipede_core::errors::CrawlError>
 pub async fn millipede_core::proxy::ProxyConfiguration::new_url(&self, millipede_core::proxy::ProxyResolveContext<'_>) -> core::result::Result<core::option::Option<url::Url>, millipede_core::errors::CrawlError>
 pub fn millipede_core::proxy::ProxyConfiguration::report_blocked(&self, &url::Url)
+pub fn millipede_core::proxy::ProxyConfiguration::report_outcome(&self, &millipede_core::proxy::ProxyFeedbackToken, millipede_core::proxy::ProxyOutcome) -> millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyConfiguration::report_outcome_with_disposition(&self, &millipede_core::proxy::ProxyFeedbackToken, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyConfiguration::report_selection(&self, &millipede_core::proxy::ProxySelection, millipede_core::proxy::ProxyOutcome) -> millipede_core::proxy::ProxyFeedbackResult
+pub fn millipede_core::proxy::ProxyConfiguration::report_selection_with_disposition(&self, &millipede_core::proxy::ProxySelection, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> millipede_core::proxy::ProxyFeedbackResult
 pub fn millipede_core::proxy::ProxyConfiguration::report_success(&self, &url::Url)
 pub fn millipede_core::proxy::ProxyConfiguration::rotating(impl core::iter::traits::collect::IntoIterator<Item = url::Url>, millipede_core::proxy::RotationStrategy) -> Self
 pub fn millipede_core::proxy::ProxyConfiguration::round_robin(impl core::iter::traits::collect::IntoIterator<Item = url::Url>) -> Self
+pub async fn millipede_core::proxy::ProxyConfiguration::select(&self, millipede_core::proxy::ProxyResolveContext<'_>) -> core::result::Result<millipede_core::proxy::ProxySelection, millipede_core::errors::CrawlError>
+pub async fn millipede_core::proxy::ProxyConfiguration::select_with_options(&self, millipede_core::proxy::ProxyResolveContext<'_>, millipede_core::proxy::ProxySelectionOptions) -> core::result::Result<millipede_core::proxy::ProxySelection, millipede_core::errors::CrawlError>
 pub fn millipede_core::proxy::ProxyConfiguration::tiered(alloc::vec::Vec<alloc::vec::Vec<core::option::Option<url::Url>>>) -> Self
+pub fn millipede_core::proxy::ProxyConfiguration::tiered_with_options(alloc::vec::Vec<alloc::vec::Vec<core::option::Option<url::Url>>>, millipede_core::proxy::TieredProxyOptions) -> Self
 pub fn millipede_core::proxy::ProxyConfiguration::tiered_with_probe_interval(alloc::vec::Vec<alloc::vec::Vec<core::option::Option<url::Url>>>, u32) -> Self
 impl core::fmt::Debug for millipede_core::proxy::ProxyConfiguration
 pub fn millipede_core::proxy::ProxyConfiguration::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -4177,6 +5082,18 @@ impl core::marker::Unpin for millipede_core::proxy::ProxyConfiguration
 impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyConfiguration
 impl !core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyConfiguration
 impl !core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyConfiguration
+pub struct millipede_core::proxy::ProxyFeedbackToken
+impl core::clone::Clone for millipede_core::proxy::ProxyFeedbackToken
+pub fn millipede_core::proxy::ProxyFeedbackToken::clone(&self) -> millipede_core::proxy::ProxyFeedbackToken
+impl core::fmt::Debug for millipede_core::proxy::ProxyFeedbackToken
+pub fn millipede_core::proxy::ProxyFeedbackToken::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for millipede_core::proxy::ProxyFeedbackToken
+impl core::marker::Send for millipede_core::proxy::ProxyFeedbackToken
+impl core::marker::Sync for millipede_core::proxy::ProxyFeedbackToken
+impl core::marker::Unpin for millipede_core::proxy::ProxyFeedbackToken
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxyFeedbackToken
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyFeedbackToken
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyFeedbackToken
 #[non_exhaustive] pub struct millipede_core::proxy::ProxyInfo
 pub millipede_core::proxy::ProxyInfo::hostname: alloc::string::String
 pub millipede_core::proxy::ProxyInfo::password: core::option::Option<alloc::string::String>
@@ -4240,8 +5157,80 @@ impl<'a> core::marker::Unpin for millipede_core::proxy::ProxyRouteContext<'a>
 impl<'a> core::marker::UnsafeUnpin for millipede_core::proxy::ProxyRouteContext<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxyRouteContext<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxyRouteContext<'a>
+pub struct millipede_core::proxy::ProxySelection
+impl millipede_core::proxy::ProxySelection
+pub fn millipede_core::proxy::ProxySelection::feedback_token(&self) -> &millipede_core::proxy::ProxyFeedbackToken
+pub fn millipede_core::proxy::ProxySelection::into_parts(self) -> (core::option::Option<millipede_core::proxy::ProxyInfo>, millipede_core::proxy::ProxyFeedbackToken)
+pub fn millipede_core::proxy::ProxySelection::is_direct(&self) -> bool
+pub fn millipede_core::proxy::ProxySelection::is_exhausted(&self) -> bool
+pub fn millipede_core::proxy::ProxySelection::proxy_info(&self) -> core::option::Option<&millipede_core::proxy::ProxyInfo>
+pub fn millipede_core::proxy::ProxySelection::proxy_url(&self) -> core::option::Option<&url::Url>
+pub fn millipede_core::proxy::ProxySelection::tier(&self) -> core::option::Option<u8>
+impl core::clone::Clone for millipede_core::proxy::ProxySelection
+pub fn millipede_core::proxy::ProxySelection::clone(&self) -> millipede_core::proxy::ProxySelection
+impl core::fmt::Debug for millipede_core::proxy::ProxySelection
+pub fn millipede_core::proxy::ProxySelection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for millipede_core::proxy::ProxySelection
+impl core::marker::Send for millipede_core::proxy::ProxySelection
+impl core::marker::Sync for millipede_core::proxy::ProxySelection
+impl core::marker::Unpin for millipede_core::proxy::ProxySelection
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxySelection
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxySelection
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxySelection
+#[non_exhaustive] pub struct millipede_core::proxy::ProxySelectionOptions
+pub millipede_core::proxy::ProxySelectionOptions::proxy_rotation: u32
+impl millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::new() -> Self
+pub fn millipede_core::proxy::ProxySelectionOptions::proxy_rotation(self, u32) -> Self
+impl core::clone::Clone for millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::clone(&self) -> millipede_core::proxy::ProxySelectionOptions
+impl core::cmp::Eq for millipede_core::proxy::ProxySelectionOptions
+impl core::cmp::PartialEq for millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::eq(&self, &millipede_core::proxy::ProxySelectionOptions) -> bool
+impl core::default::Default for millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::default() -> millipede_core::proxy::ProxySelectionOptions
+impl core::fmt::Debug for millipede_core::proxy::ProxySelectionOptions
+pub fn millipede_core::proxy::ProxySelectionOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::StructuralPartialEq for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::Freeze for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::Send for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::Sync for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::Unpin for millipede_core::proxy::ProxySelectionOptions
+impl core::marker::UnsafeUnpin for millipede_core::proxy::ProxySelectionOptions
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::ProxySelectionOptions
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::ProxySelectionOptions
+#[non_exhaustive] pub struct millipede_core::proxy::TieredProxyOptions
+pub millipede_core::proxy::TieredProxyOptions::exhaustion_policy: millipede_core::proxy::ProxyExhaustionPolicy
+pub millipede_core::proxy::TieredProxyOptions::history_capacity: usize
+pub millipede_core::proxy::TieredProxyOptions::max_domains: usize
+pub millipede_core::proxy::TieredProxyOptions::probe_after_successes: u32
+impl millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::exhaustion_policy(self, millipede_core::proxy::ProxyExhaustionPolicy) -> Self
+pub fn millipede_core::proxy::TieredProxyOptions::history_capacity(self, usize) -> Self
+pub fn millipede_core::proxy::TieredProxyOptions::max_domains(self, usize) -> Self
+pub fn millipede_core::proxy::TieredProxyOptions::new() -> Self
+pub fn millipede_core::proxy::TieredProxyOptions::probe_after_successes(self, u32) -> Self
+impl core::clone::Clone for millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::clone(&self) -> millipede_core::proxy::TieredProxyOptions
+impl core::cmp::Eq for millipede_core::proxy::TieredProxyOptions
+impl core::cmp::PartialEq for millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::eq(&self, &millipede_core::proxy::TieredProxyOptions) -> bool
+impl core::default::Default for millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::default() -> Self
+impl core::fmt::Debug for millipede_core::proxy::TieredProxyOptions
+pub fn millipede_core::proxy::TieredProxyOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for millipede_core::proxy::TieredProxyOptions
+impl core::marker::Freeze for millipede_core::proxy::TieredProxyOptions
+impl core::marker::Send for millipede_core::proxy::TieredProxyOptions
+impl core::marker::Sync for millipede_core::proxy::TieredProxyOptions
+impl core::marker::Unpin for millipede_core::proxy::TieredProxyOptions
+impl core::marker::UnsafeUnpin for millipede_core::proxy::TieredProxyOptions
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::proxy::TieredProxyOptions
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::proxy::TieredProxyOptions
 pub trait millipede_core::proxy::ProxyResolver: core::marker::Send + core::marker::Sync + 'static
 pub fn millipede_core::proxy::ProxyResolver::resolve<'life0, 'life1, 'async_trait>(&'life0 self, millipede_core::proxy::ProxyResolveContext<'life1>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<core::option::Option<url::Url>, millipede_core::errors::CrawlError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn millipede_core::proxy::ProxyResolver::resolve_with_options<'life0, 'life1, 'async_trait>(&'life0 self, millipede_core::proxy::ProxyResolveContext<'life1>, millipede_core::proxy::ProxySelectionOptions) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<core::option::Option<url::Url>, millipede_core::errors::CrawlError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub trait millipede_core::proxy::ProxyStrategy: core::marker::Send + core::marker::Sync + 'static
 pub fn millipede_core::proxy::ProxyStrategy::route(&self, &millipede_core::proxy::ProxyRouteContext<'_>) -> millipede_core::proxy::ProxyKind
 pub mod millipede_core::request
@@ -4508,11 +5497,13 @@ impl<'a> core::marker::Send for millipede_core::retry_strategy::AttemptOutcome<'
 impl<'a> core::marker::Sync for millipede_core::retry_strategy::AttemptOutcome<'a>
 impl<'a> core::marker::Unpin for millipede_core::retry_strategy::AttemptOutcome<'a>
 impl<'a> core::marker::UnsafeUnpin for millipede_core::retry_strategy::AttemptOutcome<'a>
-impl<'a> core::panic::unwind_safe::RefUnwindSafe for millipede_core::retry_strategy::AttemptOutcome<'a>
-impl<'a> core::panic::unwind_safe::UnwindSafe for millipede_core::retry_strategy::AttemptOutcome<'a>
+impl<'a> !core::panic::unwind_safe::RefUnwindSafe for millipede_core::retry_strategy::AttemptOutcome<'a>
+impl<'a> !core::panic::unwind_safe::UnwindSafe for millipede_core::retry_strategy::AttemptOutcome<'a>
 #[non_exhaustive] pub struct millipede_core::retry_strategy::AttemptOverrides
 pub millipede_core::retry_strategy::AttemptOverrides::backoff: core::option::Option<core::time::Duration>
 pub millipede_core::retry_strategy::AttemptOverrides::proxy_kind: core::option::Option<millipede_core::proxy::ProxyKind>
+pub millipede_core::retry_strategy::AttemptOverrides::proxy_rotation: u32
+pub millipede_core::retry_strategy::AttemptOverrides::session_id: core::option::Option<millipede_core::session::SessionId>
 pub millipede_core::retry_strategy::AttemptOverrides::user_agent_profile: core::option::Option<alloc::string::String>
 impl core::clone::Clone for millipede_core::retry_strategy::AttemptOverrides
 pub fn millipede_core::retry_strategy::AttemptOverrides::clone(&self) -> millipede_core::retry_strategy::AttemptOverrides
@@ -4600,6 +5591,7 @@ impl millipede_core::session::Session
 pub fn millipede_core::session::Session::cookie_jar(&self) -> &alloc::sync::Arc<millipede_core::cookies::CookieJar>
 pub async fn millipede_core::session::Session::error_score(&self) -> f32
 pub fn millipede_core::session::Session::id(&self) -> &millipede_core::session::SessionId
+pub fn millipede_core::session::Session::identity(&self) -> &millipede_core::session::SessionIdentity
 pub async fn millipede_core::session::Session::is_blocked(&self) -> bool
 pub fn millipede_core::session::Session::is_expired(&self) -> bool
 pub async fn millipede_core::session::Session::is_retired(&self) -> bool
@@ -4654,10 +5646,14 @@ pub fn millipede_core::session::SessionId::clone(&self) -> millipede_core::sessi
 impl core::cmp::Eq for millipede_core::session::SessionId
 impl core::cmp::PartialEq for millipede_core::session::SessionId
 pub fn millipede_core::session::SessionId::eq(&self, &millipede_core::session::SessionId) -> bool
+impl core::convert::From<&millipede_core::session::SessionId> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::from(&millipede_core::session::SessionId) -> Self
 impl core::convert::From<&millipede_core::session::SessionId> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(&millipede_core::session::SessionId) -> Self
 impl core::convert::From<alloc::string::String> for millipede_core::session::SessionId
 pub fn millipede_core::session::SessionId::from(alloc::string::String) -> Self
+impl core::convert::From<millipede_core::session::SessionId> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::from(millipede_core::session::SessionId) -> Self
 impl core::convert::From<millipede_core::session::SessionId> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(millipede_core::session::SessionId) -> Self
 impl core::fmt::Debug for millipede_core::session::SessionId
@@ -4678,6 +5674,42 @@ impl core::marker::Unpin for millipede_core::session::SessionId
 impl core::marker::UnsafeUnpin for millipede_core::session::SessionId
 impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::session::SessionId
 impl core::panic::unwind_safe::UnwindSafe for millipede_core::session::SessionId
+pub struct millipede_core::session::SessionIdentity
+impl millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::fingerprint_seed(&self) -> &str
+pub fn millipede_core::session::SessionIdentity::from_id(millipede_core::session::SessionId) -> Self
+pub fn millipede_core::session::SessionIdentity::id(&self) -> &millipede_core::session::SessionId
+pub fn millipede_core::session::SessionIdentity::proxy_session_key(&self) -> &str
+pub fn millipede_core::session::SessionIdentity::transport_profile_key(&self) -> &str
+impl core::clone::Clone for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::clone(&self) -> millipede_core::session::SessionIdentity
+impl core::cmp::Eq for millipede_core::session::SessionIdentity
+impl core::cmp::PartialEq for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::eq(&self, &millipede_core::session::SessionIdentity) -> bool
+impl core::convert::From<&millipede_core::session::SessionId> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::from(&millipede_core::session::SessionId) -> Self
+impl core::convert::From<&millipede_core::session::SessionIdentity> for millipede_core::session::SessionToken
+pub fn millipede_core::session::SessionToken::from(&millipede_core::session::SessionIdentity) -> Self
+impl core::convert::From<millipede_core::session::SessionId> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::from(millipede_core::session::SessionId) -> Self
+impl core::convert::From<millipede_core::session::SessionIdentity> for millipede_core::session::SessionToken
+pub fn millipede_core::session::SessionToken::from(millipede_core::session::SessionIdentity) -> Self
+impl core::fmt::Debug for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for millipede_core::session::SessionIdentity
+impl serde_core::ser::Serialize for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for millipede_core::session::SessionIdentity
+pub fn millipede_core::session::SessionIdentity::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for millipede_core::session::SessionIdentity
+impl core::marker::Send for millipede_core::session::SessionIdentity
+impl core::marker::Sync for millipede_core::session::SessionIdentity
+impl core::marker::Unpin for millipede_core::session::SessionIdentity
+impl core::marker::UnsafeUnpin for millipede_core::session::SessionIdentity
+impl core::panic::unwind_safe::RefUnwindSafe for millipede_core::session::SessionIdentity
+impl core::panic::unwind_safe::UnwindSafe for millipede_core::session::SessionIdentity
 pub struct millipede_core::session::SessionPool
 impl millipede_core::session::SessionPool
 pub fn millipede_core::session::SessionPool::attach_persistence(&self, alloc::sync::Arc<dyn millipede_core::storage::KeyValueStore>)
@@ -4726,12 +5758,16 @@ impl core::cmp::PartialEq for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::eq(&self, &millipede_core::session::SessionToken) -> bool
 impl core::convert::From<&millipede_core::session::SessionId> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(&millipede_core::session::SessionId) -> Self
+impl core::convert::From<&millipede_core::session::SessionIdentity> for millipede_core::session::SessionToken
+pub fn millipede_core::session::SessionToken::from(&millipede_core::session::SessionIdentity) -> Self
 impl core::convert::From<&str> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(&str) -> Self
 impl core::convert::From<alloc::string::String> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(alloc::string::String) -> Self
 impl core::convert::From<millipede_core::session::SessionId> for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::from(millipede_core::session::SessionId) -> Self
+impl core::convert::From<millipede_core::session::SessionIdentity> for millipede_core::session::SessionToken
+pub fn millipede_core::session::SessionToken::from(millipede_core::session::SessionIdentity) -> Self
 impl core::fmt::Debug for millipede_core::session::SessionToken
 pub fn millipede_core::session::SessionToken::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for millipede_core::session::SessionToken

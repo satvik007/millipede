@@ -46,6 +46,10 @@ pub millipede_html::prelude::HtmlContext::request: alloc::sync::Arc<millipede_co
 pub millipede_html::prelude::HtmlContext::response: alloc::sync::Arc<millipede_core::http_client::HttpResponse>
 pub millipede_html::prelude::HtmlContext::session: core::option::Option<alloc::sync::Arc<millipede_core::session::Session>>
 pub millipede_html::prelude::HtmlContext::storage: millipede_core::storage::handle::StorageHandle
+impl millipede_html::HtmlContext
+pub fn millipede_html::HtmlContext::abandon_proxy_selection(&self) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_html::HtmlContext::report_proxy_outcome(&self, millipede_core::proxy::ProxyOutcome) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_html::HtmlContext::report_proxy_outcome_with_disposition(&self, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
 impl core::clone::Clone for millipede_html::HtmlContext
 pub fn millipede_html::HtmlContext::clone(&self) -> millipede_html::HtmlContext
 impl core::fmt::Debug for millipede_html::HtmlContext
@@ -72,6 +76,7 @@ pub fn millipede_html::HtmlKind::before_request<'a>(&'a self, &'a mut millipede_
 pub fn millipede_html::HtmlKind::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_html::HtmlKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_html::HtmlKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_html::HtmlKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_html::HtmlKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_html::HtmlKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl !core::marker::Freeze for millipede_html::HtmlKind
@@ -188,6 +193,10 @@ pub millipede_html::HtmlContext::request: alloc::sync::Arc<millipede_core::reque
 pub millipede_html::HtmlContext::response: alloc::sync::Arc<millipede_core::http_client::HttpResponse>
 pub millipede_html::HtmlContext::session: core::option::Option<alloc::sync::Arc<millipede_core::session::Session>>
 pub millipede_html::HtmlContext::storage: millipede_core::storage::handle::StorageHandle
+impl millipede_html::HtmlContext
+pub fn millipede_html::HtmlContext::abandon_proxy_selection(&self) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_html::HtmlContext::report_proxy_outcome(&self, millipede_core::proxy::ProxyOutcome) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_html::HtmlContext::report_proxy_outcome_with_disposition(&self, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
 impl core::clone::Clone for millipede_html::HtmlContext
 pub fn millipede_html::HtmlContext::clone(&self) -> millipede_html::HtmlContext
 impl core::fmt::Debug for millipede_html::HtmlContext
@@ -214,6 +223,7 @@ pub fn millipede_html::HtmlKind::before_request<'a>(&'a self, &'a mut millipede_
 pub fn millipede_html::HtmlKind::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_html::HtmlKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_html::HtmlKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_html::HtmlKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_html::HtmlKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_html::HtmlKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl !core::marker::Freeze for millipede_html::HtmlKind

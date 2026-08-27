@@ -50,6 +50,11 @@ pub millipede_http::prelude::HttpContext::request: alloc::sync::Arc<millipede_co
 pub millipede_http::prelude::HttpContext::response: alloc::sync::Arc<millipede_core::http_client::HttpResponse>
 pub millipede_http::prelude::HttpContext::session: core::option::Option<alloc::sync::Arc<millipede_core::session::Session>>
 pub millipede_http::prelude::HttpContext::storage: millipede_core::storage::handle::StorageHandle
+impl millipede_http::HttpContext
+pub fn millipede_http::HttpContext::abandon_proxy_selection(&self) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_http::HttpContext::has_proxy_selection(&self) -> bool
+pub fn millipede_http::HttpContext::report_proxy_outcome(&self, millipede_core::proxy::ProxyOutcome) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_http::HttpContext::report_proxy_outcome_with_disposition(&self, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
 impl core::clone::Clone for millipede_http::HttpContext
 pub fn millipede_http::HttpContext::clone(&self) -> millipede_http::HttpContext
 impl core::fmt::Debug for millipede_http::HttpContext
@@ -72,6 +77,7 @@ pub type millipede_http::HttpKind::Context = millipede_http::HttpContext
 pub fn millipede_http::HttpKind::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_http::HttpKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_http::HttpKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_http::HttpKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_http::HttpKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_http::HttpKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl !core::marker::Freeze for millipede_http::HttpKind
@@ -151,8 +157,8 @@ impl core::marker::Send for millipede_http::ReqwestClient
 impl core::marker::Sync for millipede_http::ReqwestClient
 impl core::marker::Unpin for millipede_http::ReqwestClient
 impl core::marker::UnsafeUnpin for millipede_http::ReqwestClient
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_http::ReqwestClient
-impl core::panic::unwind_safe::UnwindSafe for millipede_http::ReqwestClient
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_http::ReqwestClient
+impl !core::panic::unwind_safe::UnwindSafe for millipede_http::ReqwestClient
 #[non_exhaustive] pub struct millipede_http::prelude::ReqwestClientOptions
 pub millipede_http::prelude::ReqwestClientOptions::connect_timeout: core::time::Duration
 pub millipede_http::prelude::ReqwestClientOptions::default_timeout: core::time::Duration
@@ -204,6 +210,11 @@ pub millipede_http::HttpContext::request: alloc::sync::Arc<millipede_core::reque
 pub millipede_http::HttpContext::response: alloc::sync::Arc<millipede_core::http_client::HttpResponse>
 pub millipede_http::HttpContext::session: core::option::Option<alloc::sync::Arc<millipede_core::session::Session>>
 pub millipede_http::HttpContext::storage: millipede_core::storage::handle::StorageHandle
+impl millipede_http::HttpContext
+pub fn millipede_http::HttpContext::abandon_proxy_selection(&self) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_http::HttpContext::has_proxy_selection(&self) -> bool
+pub fn millipede_http::HttpContext::report_proxy_outcome(&self, millipede_core::proxy::ProxyOutcome) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
+pub fn millipede_http::HttpContext::report_proxy_outcome_with_disposition(&self, millipede_core::proxy::ProxyOutcome, millipede_core::proxy::ProxyFeedbackDisposition) -> core::option::Option<millipede_core::proxy::ProxyFeedbackResult>
 impl core::clone::Clone for millipede_http::HttpContext
 pub fn millipede_http::HttpContext::clone(&self) -> millipede_http::HttpContext
 impl core::fmt::Debug for millipede_http::HttpContext
@@ -226,6 +237,7 @@ pub type millipede_http::HttpKind::Context = millipede_http::HttpContext
 pub fn millipede_http::HttpKind::cleanup(&self, millipede_core::crawler::RequestOutcome<Self::Context>) -> futures_core::future::BoxFuture<'_, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_http::HttpKind::execute<'a>(&'a self, millipede_core::crawler::RequestEnv<'a>) -> futures_core::future::BoxFuture<'a, core::result::Result<Self::Context, millipede_core::errors::CrawlError>>
 pub fn millipede_http::HttpKind::observe(&self, &Self::Context) -> millipede_core::crawler::AttemptObservation
+pub fn millipede_http::HttpKind::observe_error(&self, &millipede_core::request::Request, &millipede_core::errors::CrawlError) -> millipede_core::crawler::AttemptObservation
 pub fn millipede_http::HttpKind::start<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 pub fn millipede_http::HttpKind::stop<'a>(&'a self, &'a millipede_core::crawler::CrawlerEnv) -> futures_core::future::BoxFuture<'a, core::result::Result<(), millipede_core::errors::CrawlError>>
 impl !core::marker::Freeze for millipede_http::HttpKind
@@ -305,8 +317,8 @@ impl core::marker::Send for millipede_http::ReqwestClient
 impl core::marker::Sync for millipede_http::ReqwestClient
 impl core::marker::Unpin for millipede_http::ReqwestClient
 impl core::marker::UnsafeUnpin for millipede_http::ReqwestClient
-impl core::panic::unwind_safe::RefUnwindSafe for millipede_http::ReqwestClient
-impl core::panic::unwind_safe::UnwindSafe for millipede_http::ReqwestClient
+impl !core::panic::unwind_safe::RefUnwindSafe for millipede_http::ReqwestClient
+impl !core::panic::unwind_safe::UnwindSafe for millipede_http::ReqwestClient
 #[non_exhaustive] pub struct millipede_http::ReqwestClientOptions
 pub millipede_http::ReqwestClientOptions::connect_timeout: core::time::Duration
 pub millipede_http::ReqwestClientOptions::default_timeout: core::time::Duration

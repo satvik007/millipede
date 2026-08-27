@@ -6,11 +6,15 @@ Chromium CDP browser provider for the Millipede web crawler, via chromiumoxide.
 
 This crate connects [Millipede](https://github.com/satvik007/millipede)'s provider-neutral browser crawler to Chromium or Google Chrome over the Chrome DevTools Protocol. Browser discovery checks `MILLIPEDE_CHROME`, then `CHROME`, then conventional platform installation paths.
 
+Proxy URLs containing a username or password are rejected before Chromium is launched. The pinned
+Chromiumoxide authentication API cannot safely restrict credentials to proxy challenges, so this
+provider deliberately avoids exposing proxy credentials to origin-server authentication prompts.
+
 ## Installation
 
 ```toml
 [dependencies]
-millipede-browser-chromiumoxide = "0.1"
+millipede-browser-chromiumoxide = "0.2"
 ```
 
 Most users should depend on the umbrella [`millipede`](https://crates.io/crates/millipede) crate with its browser Chromiumoxide feature instead.

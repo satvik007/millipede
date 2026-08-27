@@ -2,7 +2,7 @@
 
 Millipede keeps Crawlee's crawler, router, queue, dataset, session, and proxy concepts, but
 expresses them through Rust's type system. This guide assumes you know Crawlee's JavaScript or
-TypeScript API and want the closest Millipede 0.1 equivalent.
+TypeScript API and want the closest Millipede 0.2 equivalent.
 
 ## 1. Concept map
 
@@ -81,6 +81,11 @@ use millipede::{AntiBotTech, CrawlError, FailedRequestContext};
             tracing::warn!("Cloudflare response detected")
         }
         CrawlError::AntiBotDetected { tech, .. } => tracing::warn!(?tech, "anti-bot response"),
+        CrawlError::Blocked(failure) => tracing::warn!(
+            action = ?failure.action,
+            detection = %failure.detection,
+            "typed blocked response"
+        ),
         _ => tracing::error!(error = %ctx.error, "unrecognized crawl error"),
     }
     Ok(())
@@ -100,13 +105,12 @@ let abort = CrawlError::critical(anyhow::anyhow!("invariant violated"));
 
 `max_request_retries` sets the crawler's ordinary request retry budget. HTTP, HTML, and browser
 kind builders expose `retry_status_codes` to classify selected response codes as retryable.
-`CrawlError::ignores_max_retries()` is true for `ForceRetry`, while `Session` and
-`AntiBotDetected` rotate a session. Consequently, the default dispatcher can deliver `Retry` only
-after its request retry budget, `Session` or `AntiBotDetected` only after the session-rotation
-budget, and `NonRetryable` or `MissingRoute` immediately. It does not deliver `ForceRetry` or
-`Critical` to `failed_request_handler`. Typed matching survives message rewrites and preserves
-the difference between a block, a retryable transport failure, a permanent input error, and a
-crawler abort; `err.message.includes('blocked')` does not.
+`CrawlError::ignores_max_retries()` is true for `ForceRetry`, while `Session` and legacy
+`AntiBotDetected` rotate a session. `Blocked` follows its exact policy action: retry and proxy
+rotation consume the request budget, identity rotation consumes the session budget, and promotion
+or failure is terminal unless `SmartKind` consumes the promotion. Typed matching survives message
+rewrites and preserves the difference between a block, a retryable transport failure, a permanent
+input error, and a crawler abort; `err.message.includes('blocked')` does not.
 
 ## 3. Router labels and methods
 
@@ -252,6 +256,23 @@ let crawler = Crawler::builder(kind)
     .build()
     .await?;
 ```
+
+### Opt-in adaptive discovery in 0.2
+
+Millipede still builds the `scraper` DOM eagerly by default, matching its 0.1 timing and handler
+behavior. For crawls dominated by ordinary `a[href]` discovery, opt into the 0.2 adaptive path:
+
+```rust
+use millipede::{HtmlKind, HtmlProcessingMode};
+
+let kind = HtmlKind::builder()
+    .processing_mode(HtmlProcessingMode::Adaptive)
+    .build()?;
+```
+
+Adaptive mode streams eligible default-link extraction and creates the same DOM lazily when the
+handler first queries it. Custom selectors and inputs that need full HTML tree-building fall back
+to the DOM automatically, while URL order and `<base>` handling remain consistent between modes.
 
 ## 5. `useState` becomes `AutoSaved<T>`
 
