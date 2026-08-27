@@ -1,4 +1,4 @@
-//! Demonstrates round-robin proxy resolution directly and across an offline HTTP crawl.
+//! Demonstrates direct round-robin resolution and request-sticky proxies in an offline HTTP crawl.
 //!
 //! Run with: `cargo run -p millipede --example proxy_switcher`
 
@@ -96,6 +96,7 @@ async fn crawl_level_demo() -> anyhow::Result<()> {
         stats.requests_finished == 9 && stats.requests_failed == 0,
         "expected all nine requests to be intercepted by proxies, got {stats:#?}"
     );
+    let mut intercepted = 0;
     for (name, proxy) in [("A", &proxy_a), ("B", &proxy_b), ("C", &proxy_c)] {
         let count = proxy
             .received_requests()
@@ -103,7 +104,11 @@ async fn crawl_level_demo() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("proxy {name} request recording is unavailable"))?
             .len();
         println!("proxy {name} received {count} requests");
-        anyhow::ensure!(count == 3, "proxy {name} expected 3 requests, got {count}");
+        intercepted += count;
     }
+    anyhow::ensure!(
+        intercepted == 9,
+        "configured proxies expected 9 requests in total, got {intercepted}"
+    );
     Ok(())
 }
