@@ -18,19 +18,15 @@ Most users should depend on the umbrella [`millipede`](https://crates.io/crates/
 ## Example
 
 ```rust
-use millipede_fingerprint::HeaderGenerator;
+use millipede_fingerprint::{
+    BrowserFingerprintGenerator, HeaderGenerator, SessionId, SessionIdentity,
+};
 
 let first = HeaderGenerator::new().generate("session-42");
 let second = HeaderGenerator::new().generate("session-42");
 
 assert_eq!(first, second);
 println!("{}", first.user_agent);
-```
-
-For one coherent profile across layers:
-
-```rust
-use millipede_fingerprint::{BrowserFingerprintGenerator, SessionId, SessionIdentity};
 
 let identity = SessionIdentity::from_id(SessionId::from("session-42".to_owned()));
 let profile = BrowserFingerprintGenerator::new().generate_for_identity(&identity);
@@ -38,6 +34,8 @@ let profile = BrowserFingerprintGenerator::new().generate_for_identity(&identity
 assert_eq!(profile.header_profile.user_agent, profile.browser.user_agent);
 assert_eq!(profile.transport_profile_key, identity.transport_profile_key());
 ```
+
+The identity-based API produces one coherent profile across layers.
 
 The generated profiles provide inputs for aligning HTTP headers and browser context settings; they do not themselves patch JavaScript-visible properties or claim TLS fingerprint spoofing.
 

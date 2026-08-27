@@ -30,6 +30,16 @@ fn variant_name(error: &CrawlError) -> &'static str {
             println!("anti-bot details: tech={tech:?}, source={source}");
             "AntiBotDetected"
         }
+        CrawlError::Blocked(failure) => {
+            println!(
+                "typed block details: kind={:?}, technology={:?}, action={:?}, execution={:?}",
+                failure.detection.kind,
+                failure.detection.technology,
+                failure.action,
+                failure.execution
+            );
+            "Blocked"
+        }
         _ => "unknown future CrawlError variant",
     }
 }
@@ -70,7 +80,8 @@ async fn main() -> anyhow::Result<()> {
         .build()?;
     let crawler = Crawler::builder(kind)
         .max_request_retries(2)
-        // AntiBotDetected rotates sessions, so this is its corresponding terminal retry cap.
+        // The default typed policy rotates identities for this challenge, so this is the
+        // corresponding terminal retry cap. Legacy AntiBotDetected errors use the same budget.
         .max_session_rotations(2)
         .storage_client(Arc::new(MemoryStorageClient::new()))
         .request_handler(|ctx: HttpContext| async move {
@@ -86,7 +97,10 @@ async fn main() -> anyhow::Result<()> {
                 async move {
                     failures.fetch_add(1, Ordering::SeqCst);
                     let variant = variant_name(ctx.error.as_ref());
-                    if matches!(ctx.error.as_ref(), CrawlError::AntiBotDetected { .. }) {
+                    if matches!(
+                        ctx.error.as_ref(),
+                        CrawlError::AntiBotDetected { .. } | CrawlError::Blocked(_)
+                    ) {
                         anti_bot_failures.fetch_add(1, Ordering::SeqCst);
                     }
                     println!(
@@ -129,7 +143,7 @@ async fn main() -> anyhow::Result<()> {
     );
     anyhow::ensure!(
         anti_bot_failures.load(Ordering::SeqCst) == 1,
-        "the /blocked terminal error was not AntiBotDetected"
+        "the /blocked terminal error was neither Blocked nor legacy AntiBotDetected"
     );
     println!(
         "summary: /ok succeeded, /flaky succeeded after two retries, /blocked reached the typed failure handler"
