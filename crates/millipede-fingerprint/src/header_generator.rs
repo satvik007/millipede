@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use millipede_core::session::SessionIdentity;
+use millipede_core::{session::SessionIdentity, stable::stable_fnv1a_index};
 
 const HEADER_PROFILES_JSON: &str = include_str!("../data/header_profiles.json");
 
@@ -49,7 +49,7 @@ impl HeaderGenerator {
 
     /// Returns the profile selected deterministically by `seed`.
     pub fn generate(&self, seed: &str) -> HeaderProfile {
-        let index = stable_profile_index(seed, self.profiles.len());
+        let index = stable_fnv1a_index(seed.bytes(), self.profiles.len());
         self.profiles[index].clone()
     }
 
@@ -60,21 +60,6 @@ impl HeaderGenerator {
     pub fn generate_for_identity(&self, identity: &SessionIdentity) -> HeaderProfile {
         self.generate(identity.fingerprint_seed())
     }
-}
-
-/// Stable FNV-1a selection keeps a restored session on the same header profile across Rust
-/// versions and platforms. `DefaultHasher` is deterministic within one build but does not promise
-/// a stable algorithm as part of Rust's API contract.
-fn stable_profile_index(seed: &str, len: usize) -> usize {
-    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-
-    let mut hash = OFFSET;
-    for byte in seed.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    (hash % len as u64) as usize
 }
 
 impl Default for HeaderGenerator {
@@ -89,11 +74,11 @@ mod tests {
 
     use millipede_core::session::{SessionId, SessionIdentity};
 
-    use super::HeaderGenerator;
+    use super::{HeaderGenerator, stable_fnv1a_index};
 
     #[test]
     fn profile_hash_is_a_stable_cross_platform_contract() {
-        assert_eq!(super::stable_profile_index("session-A", 17), 16);
+        assert_eq!(stable_fnv1a_index("session-A".bytes(), 17), 16);
     }
 
     #[test]

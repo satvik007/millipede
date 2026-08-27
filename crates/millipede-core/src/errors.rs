@@ -7,12 +7,54 @@ use crate::{
     session::{Session, SessionId},
 };
 use std::{
+    fmt,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
+
+/// Maximum number of characters retained from a proxy transport error as block evidence.
+pub const PROXY_ERROR_EVIDENCE_MAX_CHARS: usize = 512;
+
+/// Converts a proxy transport error into bounded block evidence.
+pub fn proxy_error_evidence(error: &impl fmt::Display) -> String {
+    error
+        .to_string()
+        .chars()
+        .take(PROXY_ERROR_EVIDENCE_MAX_CHARS)
+        .collect()
+}
+
+/// Returns whether a requested proxy rotation could not be applied.
+pub fn proxy_rotation_mitigation_unavailable(
+    action: &BlockAction,
+    result: Option<crate::proxy::ProxyFeedbackResult>,
+) -> bool {
+    matches!(action, BlockAction::RotateProxy)
+        && matches!(
+            result,
+            None | Some(crate::proxy::ProxyFeedbackResult::Unavailable { .. })
+        )
+}
+
+/// Adds attempt metadata omitted by a hook-created block failure.
+pub fn enrich_hook_block_failure(
+    error: &mut CrawlError,
+    session: Option<&Arc<Session>>,
+    proxy_info: Option<&ProxyInfo>,
+) {
+    let CrawlError::Blocked(failure) = error else {
+        return;
+    };
+    if failure.session_id.is_none() {
+        failure.session_id = session.map(|session| session.id().clone());
+    }
+    if failure.proxy_info.is_none() {
+        failure.proxy_info = proxy_info.cloned();
+    }
+}
 
 /// Owned block-policy result carried across kind, smart-promotion, and engine boundaries.
 #[derive(Debug, Clone, thiserror::Error)]

@@ -66,6 +66,8 @@ pub mod session;
 pub mod sitemap;
 /// Failure-artifact capture and reload support.
 pub mod snapshot;
+/// Stable hashing primitives for cross-layer selection contracts.
+pub mod stable;
 /// Crawl statistics, rates, and persistence.
 pub mod statistics;
 /// Object-safe storage abstractions and typed convenience wrappers.

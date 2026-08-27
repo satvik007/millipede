@@ -1,4 +1,4 @@
-use millipede_core::session::SessionIdentity;
+use millipede_core::{session::SessionIdentity, stable::stable_fnv1a_index};
 
 use crate::HeaderProfile;
 
@@ -116,7 +116,10 @@ fn timezone_for(locale: &str, seed: &str) -> &'static str {
     ];
 
     if locale.eq_ignore_ascii_case("en-US") {
-        US_TIMEZONES[stable_index(seed, "timezone", US_TIMEZONES.len())]
+        US_TIMEZONES[stable_fnv1a_index(
+            "timezone".bytes().chain([0]).chain(seed.bytes()),
+            US_TIMEZONES.len(),
+        )]
     } else if locale.eq_ignore_ascii_case("en-GB") {
         "Europe/London"
     } else if locale.starts_with("de") {
@@ -161,17 +164,10 @@ fn viewport_for(mobile: bool, seed: &str) -> BrowserViewport {
     ];
 
     let candidates = if mobile { MOBILE } else { DESKTOP };
-    candidates[stable_index(seed, "viewport", candidates.len())]
-}
-
-/// Stable FNV-1a selection for identity inputs.
-fn stable_index(seed: &str, namespace: &str, len: usize) -> usize {
-    let mut hash = 0xcbf29ce484222325_u64;
-    for byte in namespace.bytes().chain([0]).chain(seed.bytes()) {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    (hash % len as u64) as usize
+    candidates[stable_fnv1a_index(
+        "viewport".bytes().chain([0]).chain(seed.bytes()),
+        candidates.len(),
+    )]
 }
 
 #[cfg(test)]

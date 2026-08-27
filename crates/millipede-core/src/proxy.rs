@@ -15,7 +15,7 @@ use std::{
 
 use url::Url;
 
-use crate::{errors::CrawlError, request::Request, session::SessionId};
+use crate::{errors::CrawlError, request::Request, session::SessionId, stable::stable_fnv1a_index};
 
 static NEXT_PROXY_CONFIGURATION_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -1083,19 +1083,7 @@ fn retain_outcome(domain: &mut DomainTier, outcome: ProxyOutcome, capacity: usiz
 }
 
 fn sticky_endpoint_index(key: &str, tier: usize, len: usize) -> usize {
-    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    let mut hash = OFFSET;
-    for byte in key
-        .as_bytes()
-        .iter()
-        .copied()
-        .chain((tier as u64).to_le_bytes())
-    {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    (hash % len as u64) as usize
+    stable_fnv1a_index(key.bytes().chain((tier as u64).to_le_bytes()), len)
 }
 
 fn rotate_index(base: usize, generation: u32, len: usize) -> usize {

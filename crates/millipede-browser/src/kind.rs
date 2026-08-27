@@ -19,7 +19,10 @@ use millipede_core::{
         RequestOutcome,
     },
     enqueue::EnqueueLinker,
-    errors::{AntiBotTech, BlockFailure, CrawlError},
+    errors::{
+        AntiBotTech, BlockFailure, CrawlError, enrich_hook_block_failure, proxy_error_evidence,
+        proxy_rotation_mitigation_unavailable,
+    },
     events::CrawlerEvent,
     http_client::{HttpClient, HttpClientError, HttpStatusError, parse_retry_after_now},
     link_extraction::{ExtractedLink, LinkExtractor},
@@ -38,16 +41,6 @@ use crate::{
     BrowserResponse, GotoOptions, PageHandle, PageOptions, WaitUntil,
 };
 
-const PROXY_ERROR_EVIDENCE_MAX_CHARS: usize = 512;
-
-fn proxy_error_evidence(error: &BrowserError) -> String {
-    error
-        .to_string()
-        .chars()
-        .take(PROXY_ERROR_EVIDENCE_MAX_CHARS)
-        .collect()
-}
-
 struct BrowserLinkExtractor {
     page: PageHandle,
 }
@@ -63,30 +56,6 @@ fn report_policy_proxy_outcome(
         ProxyFeedbackDisposition::RecordOnly
     };
     page.report_proxy_outcome_with_disposition(outcome, disposition)
-}
-
-fn proxy_rotation_mitigation_unavailable(
-    action: &BlockAction,
-    result: Option<ProxyFeedbackResult>,
-) -> bool {
-    matches!(action, BlockAction::RotateProxy)
-        && matches!(result, None | Some(ProxyFeedbackResult::Unavailable { .. }))
-}
-
-fn enrich_hook_block_failure(
-    error: &mut CrawlError,
-    session: Option<&Arc<Session>>,
-    proxy_info: Option<&ProxyInfo>,
-) {
-    let CrawlError::Blocked(failure) = error else {
-        return;
-    };
-    if failure.session_id.is_none() {
-        failure.session_id = session.map(|session| session.id().clone());
-    }
-    if failure.proxy_info.is_none() {
-        failure.proxy_info = proxy_info.cloned();
-    }
 }
 
 #[async_trait::async_trait]

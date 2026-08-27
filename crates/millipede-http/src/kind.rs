@@ -21,7 +21,10 @@ use millipede_core::{
         RequestOutcome,
     },
     enqueue::EnqueueLinker,
-    errors::{AntiBotTech, BlockFailure, CrawlError},
+    errors::{
+        AntiBotTech, BlockFailure, CrawlError, enrich_hook_block_failure, proxy_error_evidence,
+        proxy_rotation_mitigation_unavailable,
+    },
     events::CrawlerEvent,
     http_client::{
         HttpClient, HttpClientError, HttpRequest, HttpResponse, HttpStatusError, parse_retry_after,
@@ -34,32 +37,11 @@ use millipede_core::{
     request::Request,
     router::HasRequest,
     session::{Session, SessionPool, SessionPoolOptions},
+    stable::stable_fnv1a_index,
     storage::StorageHandle,
 };
 
 use crate::{CoalescingClient, ReqwestClient};
-
-const PROXY_ERROR_EVIDENCE_MAX_CHARS: usize = 512;
-
-fn sticky_user_agent_index(session_id: &str, len: usize) -> usize {
-    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-
-    let mut hash = OFFSET;
-    for byte in session_id.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    (hash % len as u64) as usize
-}
-
-fn proxy_error_evidence(error: &HttpClientError) -> String {
-    error
-        .to_string()
-        .chars()
-        .take(PROXY_ERROR_EVIDENCE_MAX_CHARS)
-        .collect()
-}
 
 fn block_feedback_disposition(action: BlockAction) -> ProxyFeedbackDisposition {
     if matches!(action, BlockAction::RotateProxy) {
@@ -69,41 +51,16 @@ fn block_feedback_disposition(action: BlockAction) -> ProxyFeedbackDisposition {
     }
 }
 
-fn failure_proxy_feedback(error: &CrawlError) -> (ProxyOutcome, ProxyFeedbackDisposition, bool) {
+fn failure_proxy_feedback(error: &CrawlError) -> (ProxyOutcome, ProxyFeedbackDisposition) {
     match error.block_failure() {
         Some(failure) => (
             ProxyOutcome::Blocked,
             block_feedback_disposition(failure.action),
-            matches!(failure.action, BlockAction::RotateProxy),
         ),
         None => (
             ProxyOutcome::Abandoned,
             ProxyFeedbackDisposition::RecordOnly,
-            false,
         ),
-    }
-}
-
-fn proxy_rotation_mitigation_unavailable(
-    rotates_proxy: bool,
-    result: Option<ProxyFeedbackResult>,
-) -> bool {
-    rotates_proxy && matches!(result, None | Some(ProxyFeedbackResult::Unavailable { .. }))
-}
-
-fn enrich_hook_block_failure(
-    error: &mut CrawlError,
-    session: Option<&Arc<Session>>,
-    proxy_info: Option<&ProxyInfo>,
-) {
-    let CrawlError::Blocked(failure) = error else {
-        return;
-    };
-    if failure.session_id.is_none() {
-        failure.session_id = session.map(|session| session.id().clone());
-    }
-    if failure.proxy_info.is_none() {
-        failure.proxy_info = proxy_info.cloned();
     }
 }
 
@@ -775,7 +732,7 @@ impl CrawlerKind for HttpKind {
                 && !self.user_agents.is_empty()
             {
                 let index = if let Some(session) = &session {
-                    sticky_user_agent_index(session.id().as_str(), self.user_agents.len())
+                    stable_fnv1a_index(session.id().as_str().bytes(), self.user_agents.len())
                 } else {
                     self.ua_cursor.fetch_add(1, Ordering::Relaxed) % self.user_agents.len()
                 };
@@ -813,7 +770,7 @@ impl CrawlerKind for HttpKind {
                 .await;
                 if let Err(mut error) = result {
                     enrich_hook_block_failure(&mut error, session.as_ref(), proxy_info.as_ref());
-                    let (outcome, disposition, rotates_proxy) = failure_proxy_feedback(&error);
+                    let (outcome, disposition) = failure_proxy_feedback(&error);
                     let feedback_result = if let (Some(proxy_cfg), Some(selection)) =
                         (proxy_cfg, selection.as_ref())
                     {
@@ -825,8 +782,8 @@ impl CrawlerKind for HttpKind {
                     } else {
                         None
                     };
-                    if proxy_rotation_mitigation_unavailable(rotates_proxy, feedback_result) {
-                        if let Some(failure) = error.block_failure() {
+                    if let Some(failure) = error.block_failure() {
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
                             failure.mark_mitigation_exhausted();
                         }
                     }
@@ -913,10 +870,7 @@ impl CrawlerKind for HttpKind {
                         if let Some(proxy_info) = &proxy_info {
                             failure = failure.with_proxy_info(proxy_info.clone());
                         }
-                        if proxy_rotation_mitigation_unavailable(
-                            matches!(failure.action, BlockAction::RotateProxy),
-                            feedback_result,
-                        ) {
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
                             failure.mark_mitigation_exhausted();
                         }
                         return Err(CrawlError::blocked(failure));
@@ -991,10 +945,7 @@ impl CrawlerKind for HttpKind {
                     if let Some(retry_after) = retry_after {
                         failure = failure.with_retry_after(retry_after);
                     }
-                    if proxy_rotation_mitigation_unavailable(
-                        matches!(failure.action, BlockAction::RotateProxy),
-                        feedback_result,
-                    ) {
+                    if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
                         failure.mark_mitigation_exhausted();
                     }
                     return Err(CrawlError::blocked(failure));
@@ -1010,7 +961,7 @@ impl CrawlerKind for HttpKind {
                 .await;
                 if let Err(mut error) = result {
                     enrich_hook_block_failure(&mut error, session.as_ref(), proxy_info.as_ref());
-                    let (outcome, disposition, rotates_proxy) = failure_proxy_feedback(&error);
+                    let (outcome, disposition) = failure_proxy_feedback(&error);
                     let feedback_result = if let (Some(proxy_cfg), Some(selection)) =
                         (proxy_cfg, selection.as_ref())
                     {
@@ -1022,8 +973,8 @@ impl CrawlerKind for HttpKind {
                     } else {
                         None
                     };
-                    if proxy_rotation_mitigation_unavailable(rotates_proxy, feedback_result) {
-                        if let Some(failure) = error.block_failure() {
+                    if let Some(failure) = error.block_failure() {
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
                             failure.mark_mitigation_exhausted();
                         }
                     }
@@ -1114,15 +1065,14 @@ impl CrawlerKind for HttpKind {
                     );
                 }
                 RequestOutcome::HandlerFailed { ctx, error } => {
-                    let (proxy_outcome, disposition, rotates_proxy) =
-                        failure_proxy_feedback(&error);
+                    let (proxy_outcome, disposition) = failure_proxy_feedback(&error);
                     let feedback_result = self.report_proxy_feedback(
                         ctx.proxy_feedback.as_ref(),
                         proxy_outcome,
                         disposition,
                     );
-                    if proxy_rotation_mitigation_unavailable(rotates_proxy, feedback_result) {
-                        if let Some(failure) = error.block_failure() {
+                    if let Some(failure) = error.block_failure() {
+                        if proxy_rotation_mitigation_unavailable(&failure.action, feedback_result) {
                             failure.mark_mitigation_exhausted();
                         }
                     }
@@ -1192,7 +1142,7 @@ mod tests {
 
     #[test]
     fn sticky_user_agent_hash_is_a_stable_cross_platform_contract() {
-        assert_eq!(sticky_user_agent_index("session-A", 17), 16);
+        assert_eq!(stable_fnv1a_index("session-A".bytes(), 17), 16);
     }
 
     #[tokio::test]
